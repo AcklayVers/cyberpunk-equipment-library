@@ -369,7 +369,7 @@ if(globalThis.Hooks?.on){
  });
  Hooks.on('updateWorldTime',()=>restoreCooldowns().catch(report));
  for(const hook of ['renderItemSheet','renderItemSheetV2','renderItemSheetPF2e','renderActorSheet','renderActorSheetV2'])Hooks.on(hook,renderControls);
- for(const hook of ['renderChatMessage','renderChatMessageHTML'])Hooks.on(hook,(message,html)=>{wrapNetControls(message,html);renderNetCard(message,html);guardDamageCard(message,html);});
+ Hooks.on('renderChatMessageHTML',(message,html)=>{wrapNetControls(message,html);renderNetCard(message,html);guardDamageCard(message,html);});
  Hooks.on('getChatMessageContextOptions',guardDamageMenu);Hooks.on('getChatLogEntryContext',guardDamageMenu);
  Hooks.once('ready',()=>{const module=game.modules.get(MOD);if(module)module.api={...(module.api??{}),activateImplant1640:activate1640,shootImpulse1640,migrateImplants1640};migrateImplants1640().then(restoreCooldowns).catch(report);});
 }

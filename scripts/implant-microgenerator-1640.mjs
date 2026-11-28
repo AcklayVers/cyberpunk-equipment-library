@@ -135,6 +135,6 @@ export function installMicrogenerator1640(api){
   const context=message.flags?.sf2e?.context??message.flags?.pf2e?.context;
   if(context?.type==='attack-roll')serialized(()=>consumeFirstAttack(message));
  });
- Hooks.on('renderChatMessage',render);Hooks.on('renderChatMessageHTML',render);
+ Hooks.on('renderChatMessageHTML',render);
  Hooks.on('updateActor',requestUpdated);
 }
