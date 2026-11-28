@@ -51,7 +51,7 @@ function updateDataForDocument(item) {
   if (original.system?.description?.value!==p.source.system?.description?.value) u["system.description.value"]=p.source.system.description.value;
   const of=original.flags?.["cyberpunk-remaster"] ?? {}; const nf=p.source.flags?.["cyberpunk-remaster"] ?? {};
   for (const key of ["priceEddies","hardCost","stressFormula","implantType"]) if (of[key]!==nf[key]) u[`flags.cyberpunk-remaster.${key}`]=nf[key];
-  if (of.pktParentFamily && !nf.pktParentFamily) u["flags.cyberpunk-remaster.-=pktParentFamily"]=null;
+  if (of.pktParentFamily && !nf.pktParentFamily) u["flags.cyberpunk-remaster.pktParentFamily"]=new foundry.data.operators.ForcedDeletion();
   return Object.keys(u).length?u:null;
 }
 async function migrateDocument(item) { const update=updateDataForDocument(item); if (!update||!item?.update)return false; await item.update(update,{render:false,[MODULE_ID]:{migration1581:true}});return true; }

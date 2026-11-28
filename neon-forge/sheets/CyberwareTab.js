@@ -1936,7 +1936,7 @@ export class CyberwareTab {
         }
       }
     } else {
-      update[`flags.${HOST_MODULE_ID}.-=parentId`] = null;
+      update[`flags.${HOST_MODULE_ID}.parentId`] = new foundry.data.operators.ForcedDeletion();
       const previous = this.getFlag(item, "previousCarryState") ?? {
         carryType: item.type === "equipment" ? "worn" : undefined,
         handsHeld: 0,
@@ -1966,7 +1966,7 @@ export class CyberwareTab {
           update["system.equipped.invested"] = previous.invested === true;
         }
       }
-      update[`flags.${HOST_MODULE_ID}.-=previousCarryState`] = null;
+      update[`flags.${HOST_MODULE_ID}.previousCarryState`] = new foundry.data.operators.ForcedDeletion();
     }
     return update;
   }
@@ -2037,7 +2037,7 @@ export class CyberwareTab {
       .filter((item) => this.getFlag(item, "parentId") === baseId)
       .map((item) => ({
         _id: item.id,
-        [`flags.${HOST_MODULE_ID}.-=parentId`]: null,
+        [`flags.${HOST_MODULE_ID}.parentId`]: new foundry.data.operators.ForcedDeletion(),
       }));
   }
 
@@ -2611,18 +2611,12 @@ export class CyberwareTab {
   }
 
   static async confirmDialog({ title, content }) {
-    const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
-    if (typeof DialogV2?.confirm === "function") {
-      return DialogV2.confirm({
-        window: { title },
-        content,
-        yes: { default: true },
-      });
-    }
-    if (typeof globalThis.Dialog?.confirm === "function") {
-      return globalThis.Dialog.confirm({ title, content });
-    }
-    return globalThis.confirm?.(title) ?? false;
+    return foundry.applications.api.DialogV2.confirm({
+      window: { title },
+      content,
+      yes: { default: true },
+      rejectClose: false,
+    });
   }
 
   static pktConfirmationContent(model, plan) {
@@ -3148,12 +3142,12 @@ export class CyberwareTab {
     }
 
     changes[`flags.${HOST_MODULE_ID}.installed`] = false;
-    changes[`flags.${HOST_MODULE_ID}.-=parentId`] = null;
+    changes[`flags.${HOST_MODULE_ID}.parentId`] = new foundry.data.operators.ForcedDeletion();
     const previous = this.getFlag(item, "previousCarryState");
     if (isInvestedItem(item)) {
       changes["system.equipped.invested"] = previous?.invested === true;
     }
-    changes[`flags.${HOST_MODULE_ID}.-=previousCarryState`] = null;
+    changes[`flags.${HOST_MODULE_ID}.previousCarryState`] = new foundry.data.operators.ForcedDeletion();
   }
 }
 

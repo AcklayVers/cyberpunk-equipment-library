@@ -54,7 +54,7 @@ function difference(a,b,prefix='',update={}){
  if(same(a,b))return update;
  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)||Array.isArray(b)){update[prefix]=b;return update;}
  for(const key of new Set([...Object.keys(a),...Object.keys(b)])){
-  if(!Object.hasOwn(b,key))update[(prefix?prefix+'.':'')+'-='+key]=null;
+  if(!Object.hasOwn(b,key))update[prefix?prefix+'.'+key:key]=new foundry.data.operators.ForcedDeletion();
   else difference(a[key],b[key],prefix?prefix+'.'+key:key,update);
  }
  return update;

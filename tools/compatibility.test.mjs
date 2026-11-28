@@ -62,15 +62,69 @@ test('Fuma markup compatibility leaves other items and foreign copies untouched'
   }
 });
 
-test('implant chat controls register the supported HTML render hook without the legacy hook', async () => {
+test('implant chat controls use Foundry 14 HTML and context-menu callbacks', async t => {
   const hooks = new Map();
   globalThis.Hooks = { on: (name, fn) => { const handlers = hooks.get(name) ?? []; handlers.push(fn); hooks.set(name, handlers); }, once() {} };
   try {
     await import('../scripts/implant-expansion-1640.mjs?compatibility-hooks');
     assert.equal(hooks.has('renderChatMessage'), false);
     assert.equal(hooks.get('renderChatMessageHTML')?.length, 2);
-    for (const render of hooks.get('renderChatMessageHTML')) assert.doesNotThrow(() => render({}, { querySelectorAll: () => [] }));
-  } finally { delete globalThis.Hooks; }
+    const root = { querySelectorAll: () => [], get 0() { assert.fail('Expected an HTMLElement directly'); } };
+    for (const render of hooks.get('renderChatMessageHTML')) assert.doesNotThrow(() => render({}, root));
+    assert.equal(hooks.has('getChatLogEntryContext'), false);
+
+    const mod = 'cyberpunk-equipment-library';
+    const script = { uuid: 'ChatMessage.script', flags: { 'sf2e-netrunning': { descriptionSlug: 'quickhack-short-circuit' } } };
+    const damage = { flags: { [mod]: { netOrigin1640: script.uuid } } };
+    const actor = { flags: { [mod]: { selfIce1640Blocks: [{ message: script.uuid }] } } };
+    globalThis.game = {
+      messages: new Map([['script', script], ['damage', damage]]),
+      user: { getActiveTokens: () => [{ actor }] },
+    };
+    let forwarded;
+    const apply = function (event, target) { forwarded = { event, target, entry: this }; };
+    const full = { label: 'PF2E.DamageButton.FullContext', onClick: apply };
+    const heal = { label: 'PF2E.DamageButton.HealContext', onClick: apply };
+    hooks.get('getChatMessageContextOptions')[0]({}, [full, heal]);
+    const event = { type: 'click' };
+    const target = { dataset: { messageId: 'damage' } };
+    assert.equal(heal.onClick, apply);
+    full.onClick(event, target);
+    assert.equal(forwarded, undefined);
+    actor.flags[mod].selfIce1640Blocks = [];
+    full.onClick(event, target);
+    assert.deepEqual(forwarded, { event, target, entry: full });
+  } finally {
+    delete globalThis.Hooks;
+    delete globalThis.game;
+  }
+});
+
+test('uninstalling and detaching implants emits native deletion operators for just the obsolete flags', async () => {
+  const { CyberwareTab } = await import('../neon-forge/sheets/CyberwareTab.js');
+  const { HOST_MODULE_ID } = await import('../neon-forge/runtime/cyberware-schema.mjs');
+  class ForcedDeletion {}
+  globalThis.foundry = { data: { operators: { ForcedDeletion } } };
+  try {
+    const item = {
+      id: 'child', actor: {}, type: 'equipment', system: {},
+      flags: { [HOST_MODULE_ID]: {
+        parentId: 'base', previousCarryState: { carryType: 'held', handsHeld: 1, inSlot: true },
+        custom: 'retained',
+      } },
+    };
+    const uninstall = CyberwareTab.installationUpdate(item, false);
+    assert.ok(uninstall[`flags.${HOST_MODULE_ID}.parentId`] instanceof ForcedDeletion);
+    assert.ok(uninstall[`flags.${HOST_MODULE_ID}.previousCarryState`] instanceof ForcedDeletion);
+    assert.equal(uninstall[`flags.${HOST_MODULE_ID}.installed`], false);
+    assert.equal(uninstall['system.equipped.carryType'], 'held');
+    assert.equal(uninstall['system.equipped.handsHeld'], 1);
+    assert.equal(uninstall['system.equipped.inSlot'], true);
+    assert.deepEqual(CyberwareTab.moduleDetachUpdates({ items: [item, { id: 'unrelated' }] }, 'base'), [
+      { _id: 'child', [`flags.${HOST_MODULE_ID}.parentId`]: new ForcedDeletion() },
+    ]);
+    assert.equal(item.flags[HOST_MODULE_ID].custom, 'retained');
+  } finally { delete globalThis.foundry; }
 });
 
 test('native Quicklock uses the registered speed rune before first rule preparation', () => {

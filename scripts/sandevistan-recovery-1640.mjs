@@ -31,7 +31,7 @@ export function expiredSandevistanEffects1640(item){
 export async function restoreSandevistan1640(item){
  const actor=owner(item);if(!actor?.isOwner||!ownSandevistan1640(item))return false;
  const config=item.flags?.[CIC]?.activation;if(!config?.enabled||!['encounter','day'].includes(config.frequency))return false;
- await item.update({[`flags.${CIC}.-=activationState`]:null},{render:true,cpelSandy1640:true});
+ await item.update({[`flags.${CIC}.activationState`]:new foundry.data.operators.ForcedDeletion()},{render:true,cpelSandy1640:true});
  const action=values(actor.items).find(a=>a.type==='action'&&a.flags?.[CIC]?.activationAction===true&&a.flags[CIC].activationSourceItemId===item.id);
  if(action?.system?.frequency)await action.update({'system.frequency.value':action.system.frequency.max??config.frequencyMax??1},{render:true,cpelSandy1640:true});
  const expired=expiredSandevistanEffects1640(item);

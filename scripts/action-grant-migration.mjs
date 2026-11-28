@@ -241,7 +241,7 @@ async function migrateLegacyActorItem(item) {
   const newMeta = newWorld[LEGACY_FLAG_KEY];
 
   if (oldHasMeta && !newHasMeta) {
-    update[`flags.${LEGACY_FLAG_SCOPE}.-=${LEGACY_FLAG_KEY}`] = null;
+    update[`flags.${LEGACY_FLAG_SCOPE}.${LEGACY_FLAG_KEY}`] = new foundry.data.operators.ForcedDeletion();
   } else if (JSON.stringify(oldMeta ?? []) !== JSON.stringify(newMeta ?? [])) {
     update[`flags.${LEGACY_FLAG_SCOPE}.${LEGACY_FLAG_KEY}`] = newMeta ?? [];
   }

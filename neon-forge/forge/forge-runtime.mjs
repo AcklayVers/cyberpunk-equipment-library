@@ -431,7 +431,6 @@ async function confirmGeneration(form) {
   ) {
     return true;
   }
-  const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
   const content = [
     `<p><strong>Пресет:</strong> ${escapeHtml(
       resolvePreset(form.preset).label,
@@ -444,16 +443,11 @@ async function confirmGeneration(form) {
       ? "<p>Жетоны будут размещены на активной сцене.</p>"
       : "",
   ].join("");
-  if (DialogV2?.confirm) {
-    return DialogV2.confirm({
-      window: { title: "Подтвердить работу Кузницы" },
-      content,
-      yes: { default: true },
-    });
-  }
-  return globalThis.Dialog?.confirm?.({
-    title: "Подтвердить работу Кузницы",
+  return foundry.applications.api.DialogV2.confirm({
+    window: { title: "Подтвердить работу Кузницы" },
     content,
+    yes: { default: true },
+    rejectClose: false,
   });
 }
 

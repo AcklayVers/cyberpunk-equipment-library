@@ -24,13 +24,13 @@ async function consumeFirstAttack(message){
  if(state(message))return;
  const actor=message.actor;if(!actor)return;
  const effect=values(actor.items).find(e=>microgenAttack1640(message,actor,e));
- if(!effect){if(message.flags?.[MOD]?.microgen1640Pending)await message.update({[`flags.${MOD}.-=microgen1640Pending`]:null},options);return;}
+ if(!effect){if(message.flags?.[MOD]?.microgen1640Pending)await message.update({[`flags.${MOD}.microgen1640Pending`]:new foundry.data.operators.ForcedDeletion()},options);return;}
  const item=actor.items.get(effect.flags?.[CIC]?.activationSourceItemId);
- if(!dependencies.installed(item)){await dependencies.discard(effect);if(message.flags?.[MOD]?.microgen1640Pending)await message.update({[`flags.${MOD}.-=microgen1640Pending`]:null});return;}
+ if(!dependencies.installed(item)){await dependencies.discard(effect);if(message.flags?.[MOD]?.microgen1640Pending)await message.update({[`flags.${MOD}.microgen1640Pending`]:new foundry.data.operators.ForcedDeletion()});return;}
  const meta=dependencies.meta(item),degree=message.rolls?.[0]?.degreeOfSuccess;
  await effect.update({[`flags.${MOD}.implant1640Effect.spentBy`]:message.uuid},options);
  const binding={actorUuid:actor.uuid,weaponId:message.item.id,sourceItemUuid:item.uuid,tier:meta.tier,name:item.name,img:item.img,classDC:dependencies.classDC(actor),status:[0,1].includes(degree)?'miss':'pending',firedAt:worldTime()};
- await message.update({[`flags.${MOD}.microgen1640`]:binding,[`flags.${MOD}.-=microgen1640Pending`]:null});
+ await message.update({[`flags.${MOD}.microgen1640`]:binding,[`flags.${MOD}.microgen1640Pending`]:new foundry.data.operators.ForcedDeletion()});
  await dependencies.discard(effect); // the attempt spends the charge, including misses
 }
 
@@ -104,8 +104,8 @@ export async function damageMicrogen1640(message,critical,event=null){
  }finally{damageClaims.delete(message?.id);localLocks.delete(key);}
 }
 
-function render(message,html){
- const root=html?.[0]??html;if(!root?.querySelectorAll||root.dataset?.cpelMicrogen1640)return;
+function render(message,root){
+ if(!root?.querySelectorAll||root.dataset?.cpelMicrogen1640)return;
  const binding=state(message),waiting=message.flags?.[MOD]?.microgen1640Pending;
  if(!binding&&!waiting)return;
  if(root.dataset)root.dataset.cpelMicrogen1640='1';

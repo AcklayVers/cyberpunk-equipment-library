@@ -130,9 +130,7 @@ async function pick(title,prompt,options,{confirmLabel='Подтверждаю �
  if(!options.length)return null;
  const content=`<p>${esc(prompt)}</p><select name="selection" style="width:100%">${options.map(x=>`<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('')}</select>${extra}<p><label><input type="checkbox" name="confirmed"> ${esc(confirmLabel)}</label></p>`;
  const read=button=>{const form=button.form??button.closest?.('form')??button;const field=name=>form?.elements?.[name]??form?.querySelector?.(`[name="${name}"]`);if(!field('confirmed')?.checked)return null;return {id:field('selection').value,map:Number(field('map')?.value??0),rangePenalty:Math.max(0,Number(field('rangePenalty')?.value??0)||0)};};
- const DialogV2=globalThis.foundry?.applications?.api?.DialogV2;
- if(DialogV2)return DialogV2.wait({window:{title},content,buttons:[{action:'ok',label:'Применить',default:true,callback:(_event,button)=>read(button)},{action:'cancel',label:'Отмена',callback:()=>null}],close:()=>null,rejectClose:false});
- return new Promise(resolve=>new globalThis.Dialog({title,content,buttons:{ok:{label:'Применить',callback:html=>{const root=html?.[0]??html;resolve(read(root.querySelector('button')??{form:root.querySelector('form')??root}));}},cancel:{label:'Отмена',callback:()=>resolve(null)}},close:()=>resolve(null)}).render(true));
+ return foundry.applications.api.DialogV2.wait({window:{title},content,buttons:[{action:'ok',label:'Применить',default:true,callback:(_event,button)=>read(button)},{action:'cancel',label:'Отмена',callback:()=>null}],close:()=>null,rejectClose:false});
 }
 
 async function send(item,html,flags={}){
@@ -252,7 +250,7 @@ async function restoreCooldowns(){
  if(!primaryGM())return;
  for(const actor of actors())for(const item of list(actor.items))if(implant1640Meta(item)?.cooldownSeconds&&item.flags?.[MOD]?.implant1640State?.readyAt!==undefined&&remaining1640(item)<=0){
   const action=linkedAction(item);if(action?.system?.frequency&&action.system.frequency.value<1)await action.update({'system.frequency.value':1},ownOptions);
-  await item.update({[`flags.${MOD}.implant1640State.-=readyAt`]:null},ownOptions);
+  await item.update({[`flags.${MOD}.implant1640State.readyAt`]:new foundry.data.operators.ForcedDeletion()},ownOptions);
  }
 }
 
@@ -274,11 +272,11 @@ function renderControls(app,html){
  (root.querySelector('.sheet-body')??root.querySelector('form')??root).append(panel);
 }
 
-function renderNetCard(message,html){
- const root=html?.[0]??html;if(!quickhack1640(message)||!root?.querySelector||root.querySelector('[data-cpel1640-selfice]'))return;
+function renderNetCard(message,root){
+ if(!quickhack1640(message)||!root?.querySelector||root.querySelector('[data-cpel1640-selfice]'))return;
  const available=actors().filter(a=>a.isOwner&&a.id!==message.speaker?.actor&&mostAdvanced(a,'self-ice'));
  if(!available.length)return;
- const b=globalThis.document.createElement('button');b.type='button';b.dataset.cpel1640Selfice='1';b.textContent='Перехват Self-ICE';
+ const b=root.ownerDocument.createElement('button');b.type='button';b.dataset.cpel1640Selfice='1';b.textContent='Перехват Self-ICE';
  b.addEventListener('click',async event=>{event.stopPropagation();let item;try{const picked=await pick('Self-ICE','Выберите владельца установленного Self-ICE.',available.map(a=>({value:a.uuid,label:a.name})),{confirmLabel:'Враждебный скрипт направлен на выбранного владельца'});if(!picked)return;const actor=available.find(a=>a.uuid===picked.id);item=mostAdvanced(actor,'self-ice');pendingSelfIce.set(item.uuid,message.id);await activate1640(item);}catch(e){report(e);warn(e.message);}finally{if(item)pendingSelfIce.delete(item.uuid);}});
  (root.querySelector('.message-content')??root).append(b);
 }
@@ -317,8 +315,8 @@ async function netDamage1640(element,message){
  const child=await api.rollDamage({actor,sourceItem:sourceItem??null,targetActor,targetOptions:element.dataset.target==='self'?[]:targetActor?.getSelfRollOptions?.('target')??[],targetAmbiguous:element.dataset.target!=='self'&&targets.length>1,tier:element.dataset.tier,type:element.dataset.damageType,formula:element.dataset.formula||null,persistent:element.dataset.persistent==='true'||/продолж/i.test(element.textContent),attackCompatible,multiplier:Number(element.dataset.multiplier||1),flavor:element.textContent.trim()});
  if(child?.update)await child.update({[`flags.${MOD}.netOrigin1640`]:message.uuid??message.id});
 }
-function wrapNetControls(message,html){
- const root=html?.[0]??html;if(!quickhack1640(message)||!root?.querySelectorAll)return;
+function wrapNetControls(message,root){
+ if(!quickhack1640(message)||!root?.querySelectorAll)return;
  for(const kind of ['condition','effect','damage'])for(const control of root.querySelectorAll('.sf2e-net-'+kind)){
   // A per-control relay is independent of the NET capture-listener order, even in popouts.
   control.classList.remove('sf2e-net-'+kind);control.dataset.cpel1640NetControl=kind;
@@ -341,20 +339,22 @@ function protectedDamage(message){
  const tokens=asTarget&&message.token?[message.token]:game.user?.getActiveTokens?.()??globalThis.canvas?.tokens?.controlled??[];
  return list(tokens).some(t=>blockedQuickhack1640(parent,t.actor));
 }
-function guardDamageCard(message,html){
- const root=html?.[0]??html;if(!message?.flags?.[MOD]?.netOrigin1640||!root?.querySelectorAll)return;
+function guardDamageCard(message,root){
+ if(!message?.flags?.[MOD]?.netOrigin1640||!root?.querySelectorAll)return;
  for(const button of root.querySelectorAll('[data-action="applyDamage"]')){
   const handler=event=>{if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;if(Number(button.dataset.multiplier)<0||!protectedDamage(message))return;event.preventDefault();event.stopPropagation();event.stopImmediatePropagation?.();warn('Self-ICE: снимите защищённого персонажа перед применением урона этого скрипта.');};
   button.addEventListener('click',handler,{capture:true});button.addEventListener('keydown',handler,{capture:true});
  }
 }
-function guardDamageMenu(...args){
- const entries=args.find(Array.isArray);if(!entries)return;
+function guardDamageMenu(_app, entries){
  for(const entry of entries){
-  if(!/^PF2E\.DamageButton\.(Full|Half|Double|Triple)Context$/.test(entry.label??entry.name??''))continue;
-  for(const key of ['onClick','callback'])if(typeof entry[key]==='function'){
-   const original=entry[key];entry[key]=function(...callArgs){const element=callArgs.map(x=>x?.[0]??x).find(x=>x?.dataset?.messageId);const message=game.messages.get(element?.dataset?.messageId);if(protectedDamage(message)){warn('Self-ICE: этот персонаж перехватил скрипт.');return;}return original.apply(this,callArgs);};
-  }
+  if(!/^PF2E\.DamageButton\.(Full|Half|Double|Triple)Context$/.test(entry.label??'')||typeof entry.onClick!=='function')continue;
+  const applyDamage=entry.onClick;
+  entry.onClick=function(event,target){
+   const message=game.messages.get(target?.dataset?.messageId);
+   if(protectedDamage(message)){warn('Self-ICE: этот персонаж перехватил скрипт.');return;}
+   return applyDamage.call(this,event,target);
+  };
  }
 }
 
@@ -370,6 +370,6 @@ if(globalThis.Hooks?.on){
  Hooks.on('updateWorldTime',()=>restoreCooldowns().catch(report));
  for(const hook of ['renderItemSheet','renderItemSheetV2','renderItemSheetPF2e','renderActorSheet','renderActorSheetV2'])Hooks.on(hook,renderControls);
  Hooks.on('renderChatMessageHTML',(message,html)=>{wrapNetControls(message,html);renderNetCard(message,html);guardDamageCard(message,html);});
- Hooks.on('getChatMessageContextOptions',guardDamageMenu);Hooks.on('getChatLogEntryContext',guardDamageMenu);
+ Hooks.on('getChatMessageContextOptions',guardDamageMenu);
  Hooks.once('ready',()=>{const module=game.modules.get(MOD);if(module)module.api={...(module.api??{}),activateImplant1640:activate1640,shootImpulse1640,migrateImplants1640};migrateImplants1640().then(restoreCooldowns).catch(report);});
 }

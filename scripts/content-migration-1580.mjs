@@ -53,7 +53,7 @@ function updateDataForDocument(item) {
   const update = { name: patched.source.name, "system.rules": patched.source.system?.rules ?? [] };
   const oldF = original.flags?.["cyberpunk-remaster"] ?? {}; const newF = patched.source.flags?.["cyberpunk-remaster"] ?? {};
   if (oldF.implantType !== newF.implantType) update["flags.cyberpunk-remaster.implantType"] = newF.implantType;
-  if (oldF.pktParentFamily && !newF.pktParentFamily) update["flags.cyberpunk-remaster.-=pktParentFamily"] = null;
+  if (oldF.pktParentFamily && !newF.pktParentFamily) update["flags.cyberpunk-remaster.pktParentFamily"] = new foundry.data.operators.ForcedDeletion();
   return update;
 }
 function collectionValues(collection) { if (Array.isArray(collection?.contents)) return collection.contents; if (typeof collection?.values === "function") return [...collection.values()]; return [...(collection ?? [])]; }
