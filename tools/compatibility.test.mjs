@@ -98,6 +98,36 @@ test('class-DC ammo updates the description and attack note without changing cus
   assert.equal(catalogItemUpdate1646(source), null);
 });
 
+test('grenades and launcher rounds restore Fortitude against class DC in both migrations', () => {
+  const cases = [
+    ['weapon', 'LZJliKcfKFaioCET', '@Check[reflex|against:class]{Рефлекс}', '@Check[fortitude|against:class]{Стойкость}'],
+    ['ammo', 'g1524Ammo0000003', '@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}', '@Check[fortitude|against:class|showDC:all]{Стойкость против КС класса владельца}'],
+  ];
+  const custom = { key: 'Note', text: 'Другая проверка @Check[reflex|dc:17]{Рефлекс}.' };
+  for (const [type, id, previous, expected] of cases) {
+    const source = {
+      _id: 'different-local-id', type,
+      _stats: { compendiumSource: `Compendium.cyberpunk-equipment-library.weapons.Item.${id}` },
+      system: { description: { value: 'Моя заметка ' + previous }, rules: [{ key: 'Note', text: previous }, custom] },
+    };
+    const note = { key: 'Note', text: expected };
+    assert.deepEqual(catalogItemUpdate1646(source), {
+      'system.description.value': 'Моя заметка ' + expected,
+      'system.rules': [note, custom],
+    });
+    source.system.description.value = 'Моя заметка ' + expected;
+    source.system.rules[0] = note;
+    assert.equal(catalogItemUpdate1646(source), null);
+    assert.deepEqual(patch1619Source(source), source);
+    if (type === 'ammo') {
+      source.system.rules[0] = { key: 'Note', text: previous };
+      assert.deepEqual(patch1619Source(source).system.rules[0], note);
+      source.system.rules[0] = { key: 'Note', text: '@Check[fortitude|dc:15]{Стойкость КС 15}' };
+      assert.deepEqual(patch1619Source(source).system.rules[0], note);
+    }
+  }
+});
+
 // Exercise the existing init hook: normalization must run before SF2e creates
 // rule elements on the first actor preparation, including embedded upgrades.
 const events = new Map();

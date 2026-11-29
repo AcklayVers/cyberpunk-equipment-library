@@ -1,5 +1,6 @@
 /** User-requested CPEL 1.6.19 item corrections; browser-safe and side-effect free. */
 import {CORRECTIONS_1619 as catalog} from './data/item-corrections-1619.mjs';
+import {grenadeClassFortitudeMarkup,usesGrenadeClassFortitude} from './catalog-item-corrections-1646.mjs';
 export const MODULE_1619='cyberpunk-equipment-library';
 export const CREATOR_1619='cyberpunk-implant-creator';
 const REMASTER='cyberpunk-remaster';
@@ -109,16 +110,21 @@ function patchSpecial(s,row){
  }
  f[REMASTER]=r;if(Object.keys(creator).length)f[CREATOR_1619]=creator;else delete f[CREATOR_1619];s.flags=f;
 }
-function classText(value){
- return value.replace(/@Check\[fortitude\|(?:dc:\d+|against:class)(?:\|showDC:all)?\](?:\{[^}]*\})?/gu,'@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}')
-  .replace(/Стойкость КС (?:13|15)/gu,'@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}')
+function classText(value,fortitude){
+ if(typeof value!=='string')return value;
+ const check=fortitude?'@Check[fortitude|against:class|showDC:all]{Стойкость против КС класса владельца}':'@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}';
+ const text=fortitude?grenadeClassFortitudeMarkup(value):value;
+ return text.replace(/@Check\[fortitude\|(dc:\d+|against:class)(?:\|showDC:all)?\](?:\{[^}]*\})?/gu,
+  (match,dc)=>fortitude&&dc==='against:class'?match:check)
+  .replace(/Стойкость КС (?:13|15)/gu,check)
   .replace(/против КС (?:13|15)/gu,'против КС класса владельца');
 }
 function patchAmmo(s,row){
  if(row.arrow)s.system.baseItem='arrows';
  if(row.classDC){
-  s.system.description.value=classText(s.system.description.value);
-  for(const rule of s.system.rules??[])if(typeof rule.text==='string')rule.text=classText(rule.text);
+  const fortitude=usesGrenadeClassFortitude(row.id);
+  s.system.description.value=classText(s.system.description.value,fortitude);
+  for(const rule of s.system.rules??[])if(typeof rule.text==='string')rule.text=classText(rule.text,fortitude);
  }
 }
 export function patch1619Source(input){

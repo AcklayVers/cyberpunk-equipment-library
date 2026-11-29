@@ -11,10 +11,12 @@ const CONDITION_IDS = {
 export const DEAFENED_UUID = CONDITION_PREFIX + CONDITION_IDS.Deafened;
 
 const CLASS_REFLEX_ITEMS = new Set([
-  "LZJliKcfKFaioCET", "O9fWaJihutT2pQGM", "UZtfXxhfQyiUeBZT", "V8ZSpy8waysFaYMQ",
-  "czvwpVnZmndZ8C6n", "daYUni8hcED8YgOV", "g1524Ammo0000003", "g1524Ammo0000004",
-  "g1524Ammo0000011", "g1524Ammo0000019", "g8c2dc55a58facc4", "gee3bab99cfb2e6f",
+  "UZtfXxhfQyiUeBZT", "V8ZSpy8waysFaYMQ", "czvwpVnZmndZ8C6n", "daYUni8hcED8YgOV",
   "nkusSIvu8AjYRtfT", "zI9A4NAbx1lgeVP6",
+]);
+const CLASS_FORTITUDE_GRENADES = new Set([
+  "LZJliKcfKFaioCET", "O9fWaJihutT2pQGM", "g1524Ammo0000003", "g1524Ammo0000004",
+  "g1524Ammo0000011", "g1524Ammo0000019", "g8c2dc55a58facc4", "gee3bab99cfb2e6f",
 ]);
 const MISSING_ICON = "systems/sf2e/icons/unidentified_item_icons/consumable.webp";
 const CONSUMABLE_ICON = "systems/sf2e/icons/unidentified_item_icons/other-consumables.webp";
@@ -35,22 +37,40 @@ function conditionMarkup(text) {
 }
 
 function reflexMarkup(text) {
+  if (!text.includes("@Check[fortitude|against:class")) return text;
   return text
     .replace(/@Check\[fortitude(?=\|against:class(?:\||\]))/gu, "@Check[reflex")
     .replace(/Стойкости/gu, "Рефлекса")
     .replace(/Стойкость/gu, "Рефлекс");
 }
 
+export function usesGrenadeClassFortitude(id) {
+  return CLASS_FORTITUDE_GRENADES.has(id);
+}
+
+export function grenadeClassFortitudeMarkup(text) {
+  if (!/@Check\[reflex\|against:class(?:\||\])/u.test(text)) return text;
+  return text
+    .replace(/@Check\[reflex(\|against:class(?:\|[^\]]*)?\])(\{Рефлекс(?=[\s}]))?/gu,
+      (_match, options, label) => "@Check[fortitude" + options + (label ? "{Стойкость" : ""))
+    .replace(/(проверки|проверкой) Рефлекса/gu, "$1 Стойкости")
+    .replace(/повторной Рефлекс(?:ю|ом)/gu, "повторной проверкой Стойкости");
+}
+
 function updateItem(source, refs) {
   const { system = {} } = source;
-  const standardReflex = ["ammo", "weapon"].includes(source.type) &&
-    [source._id, ...refs.map(ref => ref.split(".").at(-1))].some(id => CLASS_REFLEX_ITEMS.has(id));
+  let normalizeSave;
+  if (["ammo", "weapon"].includes(source.type)) {
+    const ids = [source._id, ...refs.map(ref => ref.split(".").at(-1))];
+    if (ids.some(usesGrenadeClassFortitude)) normalizeSave = grenadeClassFortitudeMarkup;
+    else if (ids.some(id => CLASS_REFLEX_ITEMS.has(id))) normalizeSave = reflexMarkup;
+  }
   const update = {};
   for (const key of ["value", "gm"]) {
     const previous = system.description?.[key];
     if (typeof previous !== "string") continue;
     let next = conditionMarkup(previous);
-    if (standardReflex && next.includes("@Check[fortitude|against:class")) next = reflexMarkup(next);
+    if (normalizeSave) next = normalizeSave(next);
     if (key === "value" && source.type === "consumable" && system.category === "drug" &&
         hasSubstanceStages(next) && /@UUID\[[^\]]+\]\{Применить (?:эффект|стади)/iu.test(next) &&
         !next.includes(STAGE_HINT)) {
@@ -66,7 +86,7 @@ function updateItem(source, refs) {
       }
       if (rule?.key !== "Note" || typeof rule.text !== "string") return rule;
       let text = conditionMarkup(rule.text);
-      if (standardReflex && text.includes("@Check[fortitude|against:class")) text = reflexMarkup(text);
+      if (normalizeSave) text = normalizeSave(text);
       return text === rule.text ? rule : { ...rule, text };
     });
     if (rules.some((rule, index) => rule !== system.rules[index])) update["system.rules"] = rules;
