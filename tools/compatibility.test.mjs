@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { migrateItemIcons, migrateIconSource } from '../scripts/item-image-migration.mjs';
+import { shouldAutoApplyConsumable } from '../scripts/substance-auto-effects-1565.mjs';
+import { buildSubstanceSources, seedSubstances1555 } from '../scripts/substances-1555.mjs';
+import { substance1571UpdateData } from '../scripts/condition-links-1571.mjs';
+import { catalogItemUpdate1646 } from '../scripts/catalog-item-corrections-1646.mjs';
+import { patch1619Source } from '../scripts/item-corrections-1619.mjs';
 
 const QUICKLOCK = 'Compendium.sf2e.equipment.Item.2GvHO9VAUNqY4hUX';
 const stockRule = () => ({
@@ -11,6 +16,86 @@ const fixture = () => ({
   type: 'equipment', name: 'Моё быстрое наведение',
   _stats: { compendiumSource: QUICKLOCK },
   system: { rules: [stockRule(), { key: 'FlatModifier', selector: 'attack', value: 7 }], quantity: 2 },
+});
+
+test('staged drugs wait for their save and ordinary one-effect drugs still auto-apply', () => {
+  const drug = description => ({
+    type: 'consumable',
+    system: { category: 'drug', description: { value: description } },
+  });
+  assert.equal(shouldAutoApplyConsumable(drug('<p><b>Стадия 1</b>: эффект (1 час)</p>')), false);
+  assert.equal(shouldAutoApplyConsumable(drug('<p>Бонус на 1 час.</p>')), true);
+  assert.equal(shouldAutoApplyConsumable(drug('<p><b>Stage 1:</b> temporary hit points</p>')), false);
+});
+
+test('substance repairs preserve user descriptions and rule elements during startup and explicit seeding', async () => {
+  const original = buildSubstanceSources().find(source => source.type === 'consumable');
+  const edited = structuredClone(original);
+  edited.system.description.value = '<p>Моё описание @Condition[Sickened]{Тошнота}.</p>';
+  edited.system.rules = [{ key: 'FlatModifier', selector: 'fortitude', value: 7 }];
+  edited.system.quantity = 3;
+  const expected = { 'system.description.value': '<p>Моё описание @UUID[Compendium.sf2e.conditions.Item.fesd1n5eVhpCSS18]{Тошнота}.</p>' };
+  let saved;
+  globalThis.game = {
+    user: { id: 'gm', isGM: true }, users: [{ id: 'gm', active: true, isGM: true }],
+    items: new Map([[edited._id, { _source: edited, async update(changes) { saved = changes; } }]]),
+  };
+  try {
+    assert.deepEqual(substance1571UpdateData(edited), expected);
+    assert.equal((await seedSubstances1555()).updated, 1);
+    assert.deepEqual(saved, expected);
+  } finally { delete globalThis.game; }
+});
+
+test('native SF2e weapon criticals use the actual strike and grant the indexed Deafened condition', async () => {
+  let trigger;
+  globalThis.Hooks = { on: (_event, callback) => { trigger = callback; } };
+  globalThis.game = { user: { id: 'gm', isGM: true }, users: [{ id: 'gm', isGM: true, active: true }] };
+  const actor = { name: 'Attacker', level: 7, getStatistic: () => ({ dc: { value: 22 } }) };
+  let saved, dc;
+  const target = {
+    type: 'npc', items: [],
+    getStatistic: () => ({ async roll(options) { dc = options.dc.value; return { degreeOfSuccess: 1 }; } }),
+    async createEmbeddedDocuments(_type, rows) { [saved] = rows; },
+  };
+  const item = { type: 'weapon', actor, system: { subitems: [{ _id: 'BGcjVWoPxR31ziWZ' }] } };
+  globalThis.fromUuid = async uuid => uuid === 'Actor.target' ? target : null;
+  try {
+    await import('../scripts/critical-hit-riders.mjs');
+    await trigger({
+      actor, item,
+      flags: { sf2e: { context: { type: 'attack-roll', outcome: 'criticalSuccess', target: { actor: 'Actor.target' } } } },
+      async update() {},
+    });
+    assert.equal(dc, 22);
+    assert.equal(saved?.system.rules[0].uuid, 'Compendium.sf2e.conditions.Item.9PR9y0bi4JPKnHPR');
+  } finally {
+    delete globalThis.fromUuid;
+    delete globalThis.game;
+    delete globalThis.Hooks;
+  }
+});
+
+test('class-DC ammo updates the description and attack note without changing custom rules or foreign sources', () => {
+  const old = '@Check[fortitude|against:class|showDC:all]{Стойкость против КС класса владельца}';
+  const next = '@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}';
+  const custom = { key: 'FlatModifier', selector: 'fortitude', value: 2 };
+  const note = { key: 'Note', selector: 'strike-attack-roll', text: old, predicate: ['custom:enabled'] };
+  const source = {
+    _id: 'different-local-id', type: 'ammo',
+    _stats: { compendiumSource: 'Compendium.cyberpunk-equipment-library.weapons.Item.nkusSIvu8AjYRtfT' },
+    system: { description: { value: 'Моя заметка ' + old }, rules: [note, custom] },
+  };
+  assert.deepEqual(catalogItemUpdate1646(source), {
+    'system.description.value': 'Моя заметка ' + next,
+    'system.rules': [{ ...note, text: next }, custom],
+  });
+  assert.equal(source.system.rules[0].text, old);
+  assert.equal(patch1619Source(source).system.rules[0].text, next);
+  source.system.rules[0].text = '@Check[fortitude|dc:15]{Стойкость КС 15}';
+  assert.equal(patch1619Source(source).system.rules[0].text, next);
+  source._stats.duplicateSource = 'Compendium.other.items.Item.nkusSIvu8AjYRtfT';
+  assert.equal(catalogItemUpdate1646(source), null);
 });
 
 // Exercise the existing init hook: normalization must run before SF2e creates

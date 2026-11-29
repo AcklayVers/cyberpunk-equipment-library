@@ -1,4 +1,5 @@
 import {applyIllustratedIcons} from './illustrated-icons.mjs';
+import { catalogItemUpdate1646 } from "./catalog-item-corrections-1646.mjs";
 import { calculateHumanity } from "../neon-forge/runtime/humanity.mjs";
 import {
   HOST_MODULE_ID,
@@ -879,25 +880,16 @@ async function handleDeletedEffect(item, options = {}, userId = null) {
   }
 }
 
-function sanitizeForUpdate(source) {
-  const { _id, _stats, ownership, ...rest } = source;
-  return rest;
-}
-
 async function upsertIntoWorld(sources) {
-  let created = 0;
   let updated = 0;
   for (const source of sources) {
     const existing = globalThis.game?.items?.get?.(source._id) ?? null;
-    if (existing) {
-      await existing.update(sanitizeForUpdate(source), { diff: false, render: false, cpelSubstance1555: true });
-      updated++;
-    } else {
-      // v1.5.57+: источник уже физически находится в pack gear.
-      // Не создаём его как мировой Item автоматически; старые мировые копии только обновляются.
-    }
+    const changes = catalogItemUpdate1646(existing);
+    if (!changes) continue;
+    await existing.update(changes, { render: false, cpelSubstance1555: true });
+    updated++;
   }
-  return { created, updated, target: "world" };
+  return { created: 0, updated, target: "world" };
 }
 
 export async function seedSubstances1555() {
@@ -923,7 +915,6 @@ function registerApi() {
 
 if (globalThis.Hooks?.once && globalThis.Hooks?.on) {
   Hooks.once("init", registerApi);
-  Hooks.once("ready", seedSubstances1555);
   Hooks.on("createItem", (item, options, userId) => handleCreatedEffect(item, options, userId));
   Hooks.on("deleteItem", (item, options, userId) => handleDeletedEffect(item, options, userId));
 }

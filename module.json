@@ -1,8 +1,8 @@
 {
   "id": "cyberpunk-equipment-library",
   "title": "Cyberpunk Remaster — Библиотека снаряжения",
-  "description": "Cyberpunk Equipment Library v1.6.45. Совместимость с Foundry 14: удаление служебных полей, окна, контекстное меню и обработчики чата.",
-  "version": "1.6.45",
+  "description": "Cyberpunk Equipment Library v1.6.46. Исправлены стадии препаратов, критические эффекты оружия, ссылки условий, иконки и проверки боеприпасов.",
+  "version": "1.6.46",
   "compatibility": {
     "minimum": "14.361",
     "verified": "14.369",
@@ -35,7 +35,7 @@
     {
       "name": "implants",
       "label": "Импланты",
-      "path": "packs/implants-1643",
+      "path": "packs/implants-1646",
       "type": "Item",
       "system": "sf2e",
       "ownership": {
@@ -47,7 +47,7 @@
     {
       "name": "weapons",
       "label": "Оружие",
-      "path": "packs/weapons-1623",
+      "path": "packs/weapons-1646",
       "type": "Item",
       "system": "sf2e",
       "ownership": {
@@ -59,7 +59,7 @@
     {
       "name": "gear",
       "label": "Снаряжение и броня",
-      "path": "packs/gear-1629",
+      "path": "packs/gear-1646",
       "type": "Item",
       "system": "sf2e",
       "ownership": {
@@ -167,5 +167,5 @@
   ],
   "url": "https://github.com/AcklayVers/cyberpunk-equipment-library",
   "manifest": "https://github.com/AcklayVers/cyberpunk-equipment-library/releases/latest/download/module.json",
-  "download": "https://github.com/AcklayVers/cyberpunk-equipment-library/releases/download/v1.6.45/cyberpunk-equipment-library.zip"
+  "download": "https://github.com/AcklayVers/cyberpunk-equipment-library/releases/download/v1.6.46/cyberpunk-equipment-library.zip"
 }

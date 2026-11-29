@@ -1,5 +1,6 @@
+import { DEAFENED_UUID } from "./catalog-item-corrections-1646.mjs";
+
 const MODULE_ID = "cyberpunk-equipment-library";
-const DEAFENED_UUID = "Compendium.sf2e.conditions.Item.Deafened";
 const SOURCE_PREFIX = `Compendium.${MODULE_ID}.weapons.Item.`;
 
 const RIDERS = new Map([
@@ -92,6 +93,7 @@ function firstActiveGM() {
 function classDC(actor) {
   const statistic = actor?.getStatistic?.("class");
   return statistic?.dc?.value
+    ?? actor?.getStatistic?.("class-dc")?.dc?.value
     ?? actor?.system?.attributes?.classDC?.value
     ?? actor?.system?.attributes?.classDC
     ?? null;
@@ -101,7 +103,8 @@ async function resolveActor(uuid, fallbackId = null) {
   if (uuid) {
     try {
       const doc = await fromUuid(uuid);
-      if (doc?.documentName === "Actor" || doc?.type) return doc;
+      if (doc?.documentName === "Actor" || doc?.items) return doc;
+      if (doc?.actor) return doc.actor;
     } catch (_error) { /* try fallback */ }
   }
   return fallbackId ? game.actors?.get?.(fallbackId) ?? null : null;
@@ -152,7 +155,7 @@ async function applyRiderEffect(targetActor, originActor, rider, sourceImg) {
 async function runRiderSave({ targetActor, originActor, rider, sourceImg }) {
   const dc = classDC(originActor);
   const save = targetActor?.getStatistic?.(rider.save);
-  if (!save || !Number.isFinite(Number(dc))) {
+  if (!save || !Number.isFinite(Number(dc)) || Number(dc) <= 0) {
     ui.notifications?.warn?.(`${rider.label}: не удалось определить Стойкость цели или КС класса владельца.`);
     return;
   }
@@ -163,7 +166,7 @@ async function runRiderSave({ targetActor, originActor, rider, sourceImg }) {
     skipDialog: true,
     extraRollOptions: ["critical-hit", `origin:critical-hit-rider:${rider.id}`],
   });
-  if (isFailedSaveDegree(roll?.options?.degreeOfSuccess)) {
+  if (isFailedSaveDegree(roll?.degreeOfSuccess ?? roll?.options?.degreeOfSuccess)) {
     await applyRiderEffect(targetActor, originActor, rider, sourceImg);
   }
 }
@@ -173,16 +176,16 @@ Hooks.on("createChatMessage", async (message) => {
   const activeGM = firstActiveGM();
   if (activeGM && activeGM.id !== game.user.id) return;
 
-  const context = message?.flags?.pf2e?.context;
+  const context = message?.flags?.sf2e?.context ?? message?.flags?.pf2e?.context;
   if (context?.type !== "attack-roll" || context?.outcome !== "criticalSuccess") return;
   if (message.flags?.[MODULE_ID]?.criticalHitRidersProcessed) return;
 
-  const originActor = await resolveActor(context?.origin?.actor, context?.actor);
-  const targetActor = await resolveActor(context?.target?.actor, null);
+  const originActor = message.actor ?? await resolveActor(context.origin?.actor, context.actor);
+  const targetActor = message.target?.actor ?? await resolveActor(context.target?.token) ?? await resolveActor(context.target?.actor);
   if (!originActor || !targetActor) return;
 
   const itemId = String(context?.identifier ?? "").split(".")[0];
-  const weapon = originActor.items?.get?.(itemId) ?? null;
+  const weapon = message.item ?? originActor.items?.get?.(itemId);
   if (!weapon || weapon.type !== "weapon") return;
 
   const riders = findCriticalRiders(weapon, context?.options ?? []);

@@ -110,8 +110,8 @@ function patchSpecial(s,row){
  f[REMASTER]=r;if(Object.keys(creator).length)f[CREATOR_1619]=creator;else delete f[CREATOR_1619];s.flags=f;
 }
 function classText(value){
- return value.replace(/@Check\[fortitude\|(?:dc:\d+|against:class)(?:\|showDC:all)?\](?:\{[^}]*\})?/gu,'@Check[fortitude|against:class|showDC:all]{Стойкость против КС класса владельца}')
-  .replace(/Стойкость КС (?:13|15)/gu,'@Check[fortitude|against:class|showDC:all]{Стойкость против КС класса владельца}')
+ return value.replace(/@Check\[fortitude\|(?:dc:\d+|against:class)(?:\|showDC:all)?\](?:\{[^}]*\})?/gu,'@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}')
+  .replace(/Стойкость КС (?:13|15)/gu,'@Check[reflex|against:class|showDC:all]{Рефлекс против КС класса владельца}')
   .replace(/против КС (?:13|15)/gu,'против КС класса владельца');
 }
 function patchAmmo(s,row){

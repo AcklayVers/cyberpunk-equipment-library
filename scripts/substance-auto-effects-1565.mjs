@@ -1,3 +1,5 @@
+import { hasSubstanceStages } from "./catalog-item-corrections-1646.mjs";
+
 const MODULE_ID = "cyberpunk-equipment-library";
 const GEAR_PREFIX = `Compendium.${MODULE_ID}.gear.Item.`;
 const APPLICABLE_LABEL = /^Применить\s+(?:эффект|стадию)(?=\s|:|$)/iu;
@@ -16,7 +18,7 @@ const SELF_USE_CATEGORIES = new Set(["drug", "elixir", "mutagen"]);
 export function shouldAutoApplyConsumable(item) {
   if (item?.type !== "consumable") return false;
   const category = String(item?.system?.category ?? "").toLowerCase();
-  if (category === "poison") return false;
+  if (category === "poison" || hasSubstanceStages(item.system?.description?.value)) return false;
   if (SELF_USE_CATEGORIES.has(category)) return true;
 
   const traits = new Set(item?.system?.traits?.value ?? []);
