@@ -128,6 +128,17 @@ test('grenades and launcher rounds restore Fortitude against class DC in both mi
   }
 });
 
+test('existing equipment copies use the indexed SF2e handbook anchors', () => {
+  const heading = 'Compendium.sf2e.journals.JournalEntry.S55aqwWIzpQRFhcq.JournalEntryPage.';
+  const source = {
+    type: 'equipment', img: 'modules/cyberpunk-equipment-library/assets/a.webp',
+    system: { description: { value: `@UUID[${heading}q2chuQ4Am5puc9Cc#nochnoe-zrenie-i-silьnoe-nochnoe-zrenie]{Ночное зрение} @UUID[${heading}z68vgV2XWhi1KYEP#ukrytie]{Укрытие}` } },
+  };
+  assert.deepEqual(catalogItemUpdate1646(source), {
+    'system.description.value': `@UUID[${heading}q2chuQ4Am5puc9Cc#darkvision-and-greater-darkvision]{Ночное зрение} @UUID[${heading}z68vgV2XWhi1KYEP#cover]{Укрытие}`,
+  });
+});
+
 // Exercise the existing init hook: normalization must run before SF2e creates
 // rule elements on the first actor preparation, including embedded upgrades.
 const events = new Map();
@@ -177,6 +188,59 @@ test('Fuma markup compatibility leaves other items and foreign copies untouched'
   }
 });
 
+test('substances use Remaster Humanity and keep the healing until failed withdrawal is resolved', async () => {
+  const once = new Map();
+  const on = new Map();
+  const mod = 'cyberpunk-equipment-library';
+  const remaster = 'cyberpunk-remaster';
+  const library = {};
+  const changes = [];
+  const actor = {
+    items: [],
+    flags: { [remaster]: { humanity: { current: 24 } } },
+    async setFlag(scope, key, value) {
+      (this.flags[scope] ??= {})[key] = value;
+      changes.push([scope, key, value]);
+    },
+    async decreaseCondition(slug) { changes.push(['condition', slug]); },
+  };
+  globalThis.Hooks = { once: (hook, fn) => once.set(hook, fn), on: (hook, fn) => on.set(hook, fn) };
+  globalThis.game = {
+    user: { id: 'gm' },
+    modules: new Map([[mod, library], [remaster, { api: { CyberwareTab: {
+      getHumanity: document => ({ current: document.flags[remaster].humanity.current, max: 30 }),
+    } } }]]),
+  };
+  globalThis.Roll = class {
+    async evaluate() { this.total = 8; return this; }
+    async toMessage() {}
+  };
+  try {
+    await import('../scripts/substances-1555.mjs?humanity-hooks');
+    once.get('init')();
+    const item = {
+      id: 'immunoblockers-dose', parent: actor, type: 'effect',
+      flags: { [mod]: { dataPool1555Key: 'immunoblockers', dataPool1555Kind: 'effect' } },
+      async setFlag(scope, key, value) {
+        const [group, field] = key.split('.');
+        if (field) (this.flags[scope][group] ??= {})[field] = value;
+        else this.flags[scope][key] = value;
+      },
+    };
+    await on.get('createItem')(item, {}, 'gm');
+    assert.deepEqual(changes, [[remaster, 'humanity', { current: 30 }], ['condition', 'frightened']]);
+    assert.equal(item.flags[mod].substance1555Runtime.humanityDelta, 6);
+    item.flags[mod].substance1555Runtime.restoreOnDelete = true;
+    await on.get('deleteItem')?.(item, {}, 'gm');
+    assert.equal(actor.flags[remaster].humanity.current, 30);
+    assert.equal(changes.length, 2);
+  } finally {
+    delete globalThis.Hooks;
+    delete globalThis.game;
+    delete globalThis.Roll;
+  }
+});
+
 test('implant chat controls use Foundry 14 HTML and context-menu callbacks', async t => {
   const hooks = new Map();
   globalThis.Hooks = { on: (name, fn) => { const handlers = hooks.get(name) ?? []; handlers.push(fn); hooks.set(name, handlers); }, once() {} };
@@ -209,6 +273,45 @@ test('implant chat controls use Foundry 14 HTML and context-menu callbacks', asy
     actor.flags[mod].selfIce1640Blocks = [];
     full.onClick(event, target);
     assert.deepEqual(forwarded, { event, target, entry: full });
+
+    const callbacks = new Map();
+    let originalRolls = 0;
+    let emitted;
+    const classes = new Set(['sf2e-net-damage']);
+    const control = {
+      dataset: {},
+      classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+      addEventListener: (type, callback) => callbacks.set(type, callback),
+      append(marker) { this.marker = marker; },
+      ownerDocument: {
+        defaultView: { MouseEvent: class {} },
+        createElement() { return {}; },
+      },
+      dispatchEvent() {
+        assert.ok(classes.has('sf2e-net-damage'));
+        originalRolls++;
+        emitted = { flavor: 'Сетевой урон' + (control.marker?.textContent ?? ''),
+          flags: { 'sf2e-netrunning': { damageTargetActorUuid: null } },
+          updateSource(update) { Object.assign(this, update); },
+        };
+      },
+    };
+    globalThis.game.modules = new Map([['sf2e-netrunning', { api: {
+      rollDamage() { assert.fail('The ordinary NET damage handler must remain in control'); },
+    } }]]);
+    globalThis.game.user.targets = new Set();
+    const scriptRoot = { querySelectorAll: selector => selector === '.sf2e-net-damage' ? [control] : [] };
+    for (const render of hooks.get('renderChatMessageHTML')) render(script, scriptRoot);
+    const click = { type: 'click', preventDefault() {}, stopPropagation() {} };
+    callbacks.get('click')(click);
+    assert.equal(originalRolls, 1);
+    for (const create of hooks.get('preCreateChatMessage')) create(emitted);
+    assert.equal(emitted.flavor, 'Сетевой урон');
+    assert.equal(emitted[`flags.${mod}.netOrigin1640`], script.uuid);
+    globalThis.game.user.targets.add({ actor });
+    actor.flags[mod].selfIce1640Blocks = [{ message: script.uuid }];
+    callbacks.get('click')(click);
+    assert.equal(originalRolls, 1);
   } finally {
     delete globalThis.Hooks;
     delete globalThis.game;

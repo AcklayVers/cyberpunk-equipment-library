@@ -1695,18 +1695,20 @@ async function createActorContent({
     if (loadout.pkt) {
       pktBody = created.find((item) => forgeFlag(item)?.kind === "pkt-body");
       if (!pktBody) throw new Error("Корпус ПКТ не создан.");
-      pktCreated = await createPktComponents(actor, loadout.pkt, pktBody);
-      const stress = CyberwareTab.pktHumanityLossSummary(loadout.pkt.plan);
-      await pktBody.update(
-        {
-          [`flags.${MODULE_ID}.pktModelStress`]: {
-            key: loadout.pkt.model.key,
-            formula: stress.formula,
-            average: stress.average,
+      if (!loadout.pkt.stockBodyOnly) {
+        pktCreated = await createPktComponents(actor, loadout.pkt, pktBody);
+        const stress = CyberwareTab.pktHumanityLossSummary(loadout.pkt.plan);
+        await pktBody.update(
+          {
+            [`flags.${MODULE_ID}.pktModelStress`]: {
+              key: loadout.pkt.model.key,
+              formula: stress.formula,
+              average: stress.average,
+            },
           },
-        },
-        { cyberpunkForgeOperation: true, cpelNeonForgeManaged: true },
-      );
+          { cyberpunkForgeOperation: true, cpelNeonForgeManaged: true },
+        );
+      }
     }
 
     const generatedCyberware = [...created, ...pktCreated].filter((item) =>

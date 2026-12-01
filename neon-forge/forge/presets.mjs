@@ -883,7 +883,7 @@ const BASE_CYBERPUNK_PRESETS = Object.freeze({
     label: "Оперативник ПКТ",
     group: "extreme",
     icon: "fa-solid fa-robot",
-    description: "Случайная полноценная модель ПКТ из библиотеки.",
+    description: "Случайная готовая модель ПКТ. Если модели недоступны, Кузница подберёт штатный корпус и Биосистему.",
     level: 12,
     roles: ["pkt"],
     weaponProfiles: ["rifle", "heavy", "melee", "shotgun"],

@@ -9,7 +9,7 @@ import {
 } from "./catalog.mjs";
 import { CyberwareTab } from "../sheets/CyberwareTab.js";
 import { registerRemasterNpcChromeBridge } from "../runtime/remaster-npc-chrome-bridge.mjs";
-import { PKT_BODY_QUALITIES } from "../runtime/cyberware-schema.mjs";
+import { PKT_BODY_QUALITIES, isKnownPktBody } from "../runtime/cyberware-schema.mjs";
 import { creatorWorldPktModels } from "../runtime/creator-pkt-bridge.mjs";
 import {
   canUpdateActorDocument,
@@ -973,6 +973,12 @@ function getForgeApplicationClass() {
       // catalog is present, expose all known/flagged PKT body items directly.
       if (!pktBodies.length && catalog) pktBodies = pktBodiesFromCatalog(catalog);
       pktCatalogError = pktErrors.join("; ");
+      const stockPktFallback = !pktModels.some((model) => !model.creatorBuilt)
+        && catalog?.cyberware.some((entry) => entry.pktBody && !entry.creatorBuilt && isKnownPktBody(entry.document))
+        && catalog?.cyberware.some((entry) => entry.pktBiosystem);
+      if (!pktCatalogError && catalog && !pktModels.length && !stockPktFallback) {
+        pktCatalogError = "Готовые модели и штатные корпуса с Биосистемой отсутствуют в активных источниках.";
+      }
       return {
         ...context,
         presetGroups: presetsByGroup(),
@@ -1004,6 +1010,7 @@ function getForgeApplicationClass() {
         pktModels,
         pktBodies,
         pktCatalogError,
+        stockPktFallback,
         weaponOptions,
       };
     }

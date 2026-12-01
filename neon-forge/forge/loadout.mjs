@@ -1,4 +1,5 @@
 import { CyberwareTab } from "../sheets/CyberwareTab.js";
+import { isKnownPktBody } from "../runtime/cyberware-schema.mjs";
 import {
   createCreatorBodyOnlyPktLoadout,
   creatorPktItemIdFromModelKey,
@@ -324,13 +325,13 @@ async function selectPktLoadout(
   preferredBodyId = "random",
   levelAllowance = 2,
 ) {
+  const biosystem = catalog.cyberware.find((entry) => entry.pktBiosystem);
   const creatorItemId = creatorPktItemIdFromModelKey(preferredKey);
   if (preferredKey?.startsWith?.("creator-pkt:") && creatorItemId) {
     const body = catalogResolveEntry(catalog, creatorItemId);
     if (!body?.creatorBuilt) {
       throw new Error(`Не найдена ПКТ-модель из Конструктора «${preferredKey}».`);
     }
-    const biosystem = catalog.cyberware.find((entry) => entry.pktBiosystem);
     return createCreatorBodyOnlyPktLoadout({
       body,
       biosystem,
@@ -377,7 +378,6 @@ async function selectPktLoadout(
   // pkt-models.json model. Ignore stale/default model values such as "random"
   // so selecting a creator body can never fall through to the full-model filter.
   if (explicitBody?.creatorBuilt) {
-    const biosystem = catalog.cyberware.find((entry) => entry.pktBiosystem);
     return createCreatorBodyOnlyPktLoadout({
       body: explicitBody,
       biosystem,
@@ -390,8 +390,17 @@ async function selectPktLoadout(
     detailed = detailed.filter(({ model }) => model.requiredBodyId === explicitBody.id);
   }
 
-  if (!detailed.length) {
-    throw new Error("В выбранных источниках не найдено ни одной полной модели ПКТ. Включите Cyberpunk Equipment Library и/или Cyberpunk Remaster.");
+  if (!detailed.length && (!preferredKey || preferredKey === "random")) {
+    const bodies = (explicitBody ? [explicitBody] : catalog.cyberware)
+      .filter((entry) => entry.pktBody && !entry.creatorBuilt && isKnownPktBody(entry.document));
+    if (!bodies.length || !biosystem) {
+      throw new Error("В активных источниках не найдены готовая модель или штатный корпус ПКТ с Биосистемой. Выберите модель из Конструктора, если она доступна.");
+    }
+    const body = pickByLevel(bodies, level, random, { allowUnique: true, allowance: levelAllowance });
+    if (!body) {
+      throw new Error(`Для NPC ${level}-го уровня нет штатного корпуса ПКТ допустимого уровня.`);
+    }
+    return { stockBodyOnly: true, body, biosystem, components: [], plan: [], level: body.level };
   }
 
   let selected = null;
@@ -430,7 +439,6 @@ async function selectPktLoadout(
   }
 
   const { selections, plan } = selected;
-  const biosystem = catalog.cyberware.find((entry) => entry.pktBiosystem);
   const body = catalogEntryFor(catalog, selected.model.requiredBodyId, selected.model.requiredBodyName ?? "");
   if (!biosystem || !body) {
     throw new Error(`Для модели «${selected.model.name}» не найдены Биосистема или её корпус.`);
@@ -868,7 +876,7 @@ export async function buildLoadout({ catalog, form, preset, role, loreProfile = 
         chromeAllowance,
       )
     : null;
-  if (pkt && !pkt.creatorBodyOnly) {
+  if (pkt && !pkt.creatorBodyOnly && !pkt.stockBodyOnly) {
     pkt.extras = selectPktExtras(
       catalog,
       pkt,
@@ -884,6 +892,7 @@ export async function buildLoadout({ catalog, form, preset, role, loreProfile = 
     pkt.extras = [];
   }
 
+  if (pkt?.stockBodyOnly) warnings.push("Готовая модель ПКТ недоступна. Устанавливаются корпус и Биосистема.");
   if (shieldFallback) warnings.push(shield ? "Выбранное вручную оружие несовместимо со щитом: тактика щитовика заменена обычным Защитником." : "В CPEL не найден совместимый реальный щит: тактика щитовика заменена обычным Защитником.");
   if (!weapon && form.weaponId === "auto") warnings.push("В библиотеке не найдено подходящее оружие.");
   if (!weapon && !["auto", "none"].includes(form.weaponId)) {
@@ -950,6 +959,18 @@ export function loadoutPreview(loadout) {
     label,
     value: values.filter(Boolean).join(", ") || "—",
   });
+  const pkt = loadout.pkt;
+  let pktSummary = [];
+  if (pkt?.stockBodyOnly) pktSummary = [pkt.body.name, pkt.biosystem.name];
+  else if (pkt?.creatorBodyOnly) pktSummary = [pkt.body.name, "создано в Конструкторе Имплантов"];
+  else if (pkt) {
+    const extras = pkt.extras ?? [];
+    pktSummary = [
+      pkt.model.name,
+      `${pkt.components.length - extras.length} компонентов модели`,
+      extras.length ? `дополнительно: ${extras.map((entry) => entry.name).join(", ")}` : null,
+    ];
+  }
   return [
     row("Оружие", [
       loadout.weapon?.name,
@@ -972,24 +993,7 @@ export function loadoutPreview(loadout) {
       "Хром",
       loadout.cyberware.map((entry) => entry.name),
     ),
-    row(
-      "ПКТ",
-      loadout.pkt
-        ? loadout.pkt.creatorBodyOnly
-          ? [loadout.pkt.body?.name, "создано в Конструкторе Имплантов"]
-          : [
-            loadout.pkt.model.name,
-            `${
-              loadout.pkt.components.length - (loadout.pkt.extras?.length ?? 0)
-            } компонентов модели`,
-            loadout.pkt.extras?.length
-              ? `дополнительно: ${loadout.pkt.extras
-                  .map((entry) => entry.name)
-                  .join(", ")}`
-              : null,
-          ]
-        : [],
-    ),
+    row("ПКТ", pktSummary),
     row(
       "Программы",
       loadout.programs.map((entry) => entry.name),

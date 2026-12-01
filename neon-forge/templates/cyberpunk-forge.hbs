@@ -210,7 +210,7 @@
             <span>Какую модель ПКТ установить</span>
             <select name="pktModelKey" data-forge-pkt-model>
               <option value="">Без модели</option>
-              <option value="random">Случайная совместимая модель</option>
+              <option value="random">{{#if stockPktFallback}}Штатный корпус и Биосистема{{else}}Случайная совместимая модель{{/if}}</option>
               {{#if pktModels.length}}
               <optgroup label="Модели ПКТ">
                 {{#each pktModels}}<option value="{{key}}" data-pkt-body-id="{{requiredBodyId}}" data-pkt-body-key="{{requiredBodyKey}}" {{#if creatorBuilt}}data-pkt-creator-model="true"{{/if}} {{#unless available}}disabled{{/unless}}>{{label}}</option>{{/each}}

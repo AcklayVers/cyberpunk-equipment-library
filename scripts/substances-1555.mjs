@@ -1,6 +1,7 @@
 import {applyIllustratedIcons} from './illustrated-icons.mjs';
 import { catalogItemUpdate1646 } from "./catalog-item-corrections-1646.mjs";
 import { calculateHumanity } from "../neon-forge/runtime/humanity.mjs";
+import { enqueueActorOperation } from "../neon-forge/runtime/actor-operation-queue.mjs";
 import {
   HOST_MODULE_ID,
   LEGACY_MODULE_ID,
@@ -755,6 +756,8 @@ function hardCost(item) {
 }
 
 function actorHumanity(actor) {
+  const tab = globalThis.game?.modules?.get?.(REMASTER_MODULE_ID)?.api?.CyberwareTab;
+  if (typeof tab?.getHumanity === "function") return tab.getHumanity(actor);
   const installed = [...(actor?.items ?? [])].filter(isInstalledCyberware);
   return calculateHumanity({
     actor,
@@ -765,26 +768,28 @@ function actorHumanity(actor) {
   });
 }
 
-async function adjustActorHumanity(actor, amount, { effect = null, restoreOnDelete = false } = {}) {
+async function adjustActorHumanity(actor, amount, { effect = null } = {}) {
   if (!actor?.setFlag) return 0;
-  const state = actorHumanity(actor);
-  const result = computeHumanityChange(state, amount);
-  await actor.setFlag(MODULE_ID, "humanity", { current: result.current });
-  if (effect?.setFlag && result.delta !== 0) {
-    await effect.setFlag(MODULE_ID, "substance1555Runtime", {
-      humanityDelta: result.delta,
-      restoreOnDelete,
-    });
-  }
-  return result.delta;
+  return enqueueActorOperation(actor, async () => {
+    const result = computeHumanityChange(actorHumanity(actor), amount);
+    if (result.delta !== 0) {
+      await actor.setFlag(REMASTER_MODULE_ID, "humanity", { current: result.current });
+    }
+    if (effect?.setFlag) {
+      await effect.setFlag(MODULE_ID, "substance1555Runtime.humanityDelta", result.delta);
+    }
+    return result.delta;
+  });
 }
 
 async function rollFormula(formula, label) {
   const RollClass = globalThis.Roll;
   if (!RollClass) return null;
   const roll = await new RollClass(formula).evaluate();
-  await roll.toMessage?.({ flavor: label });
-  return Number(roll.total ?? 0);
+  const total = Number(roll.total ?? 0);
+  const flavor = typeof label === "function" ? await label(total) : label;
+  await roll.toMessage?.({ flavor });
+  return total;
 }
 
 function normalizedItemText(item) {
@@ -847,15 +852,20 @@ async function handleCreatedEffect(item, options = {}, userId = null) {
   try {
     switch (key) {
       case "immunoblockers": {
-        const total = await rollFormula("2d6", `${item.name}: восстановление Человечности`);
-        if (Number.isFinite(total)) await adjustActorHumanity(actor, total, { effect: item, restoreOnDelete: true });
+        await rollFormula("2d6", async (total) => {
+          const restored = Number.isFinite(total) ? await adjustActorHumanity(actor, total, { effect: item }) : 0;
+          await actor.decreaseCondition?.("frightened");
+          const text = `Иммуноблокаторы восстановили ${restored} Человечности. После окончания эффекта выполните ${checkLink(21)}. При провале снимите восстановленную этой дозой Человечность и примените последствия из карточки препарата.`;
+          const editor = globalThis.foundry?.applications?.ux?.TextEditor?.implementation;
+          return editor?.enrichHTML ? editor.enrichHTML(text) : text;
+        });
         break;
       }
       case "anti-cerebral": {
         const stage = Number(item?.flags?.[MODULE_ID]?.stage ?? 1);
         if (stage === 1) {
           const total = await rollFormula("1d6", `${item.name}: потеря Человечности`);
-          if (Number.isFinite(total)) await adjustActorHumanity(actor, -total, { effect: item, restoreOnDelete: false });
+          if (Number.isFinite(total)) await adjustActorHumanity(actor, -total, { effect: item });
         }
         break;
       }
@@ -865,18 +875,6 @@ async function handleCreatedEffect(item, options = {}, userId = null) {
     }
   } catch (error) {
     console.warn(`[${MODULE_ID}] v${VERSION}: ошибка применения вещества ${item.name}`, error);
-  }
-}
-
-async function handleDeletedEffect(item, options = {}, userId = null) {
-  if (!shouldHandleDocumentEvent(globalThis.game?.user?.id ?? null, userId)) return;
-  if (options.cpelSubstance1555 || item?.type !== "effect" || !item?.parent) return;
-  const runtime = item.flags?.[MODULE_ID]?.substance1555Runtime;
-  if (!runtime?.restoreOnDelete || !Number.isFinite(Number(runtime.humanityDelta))) return;
-  try {
-    await adjustActorHumanity(item.parent, -Number(runtime.humanityDelta));
-  } catch (error) {
-    console.warn(`[${MODULE_ID}] v${VERSION}: не удалось вернуть временную Человечность`, error);
   }
 }
 
@@ -916,5 +914,4 @@ function registerApi() {
 if (globalThis.Hooks?.once && globalThis.Hooks?.on) {
   Hooks.once("init", registerApi);
   Hooks.on("createItem", (item, options, userId) => handleCreatedEffect(item, options, userId));
-  Hooks.on("deleteItem", (item, options, userId) => handleDeletedEffect(item, options, userId));
 }

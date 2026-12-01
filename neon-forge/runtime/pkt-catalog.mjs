@@ -1,4 +1,6 @@
-import { HOST_MODULE_ID, LEGACY_MODULE_ID, MODULE_ID, safeInt } from "./cyberware-schema.mjs";
+import {
+  HOST_MODULE_ID, LEGACY_MODULE_ID, MODULE_ID, PKT_BIOSYSTEM_ID, PKT_BODY_IDS, safeInt,
+} from "./cyberware-schema.mjs";
 
 let catalogPromise = null;
 
@@ -276,6 +278,12 @@ export function loadPktCatalog({
         bodyIdSet.add(model.requiredBodyId);
       }
     }
+    // Stock conversions are also sold separately from journal models.
+    const remasterBodyIds = [...PKT_BODY_IDS].filter((id) => !bodyIdSet.has(id));
+    const remasterBodies = await Promise.all(remasterBodyIds.map(foreignDocument));
+    for (const [i, body] of remasterBodies.entries()) {
+      if (body) bodyIdSet.add(remasterBodyIds[i]);
+    }
     const bodyIds = [...bodyIdSet];
 
     const biosystemIdSet = new Set(
@@ -286,6 +294,9 @@ export function loadPktCatalog({
         )
         .map((entry) => entry._id ?? entry.id),
     );
+    if (!biosystemIdSet.size && await foreignDocument(PKT_BIOSYSTEM_ID)) {
+      biosystemIdSet.add(PKT_BIOSYSTEM_ID);
+    }
     const biosystemIds = [...biosystemIdSet];
     const requiredIds = modelItemIds(models);
     for (const itemId of replaceableIds) requiredIds.add(itemId);

@@ -282,18 +282,23 @@ function renderNetCard(message,root){
 }
 
 function netActor(element=null){
+ const native=game.modules?.get(NET)?.api?.actorFromContext;
+ if(typeof native==='function')return native(element);
  const id=element?.closest?.('[data-actor-id]')?.dataset?.actorId;
  if(id&&game.actors.get(id))return game.actors.get(id);
  const itemId=element?.closest?.('[data-item-id]')?.dataset?.itemId;
  if(itemId){const actor=list(game.actors).find(a=>a.items?.has?.(itemId));if(actor)return actor;}
- return globalThis.canvas?.tokens?.controlled?.[0]?.actor??game.user.character??game.actors.get(ChatMessage.getSpeaker()?.actor);
+ return globalThis.canvas?.tokens?.controlled?.[0]?.actor??game.user.character??game.actors?.get(globalThis.ChatMessage?.getSpeaker()?.actor);
 }
 export function netRecipients1640(kind,element){
- const origin=netActor(kind==='condition'?null:element);
- if(element?.dataset?.target==='self'&&kind!=='condition')return origin?[origin]:[];
+ if(element?.dataset?.target==='self'){
+  const origin=netActor(element);
+  return origin?[origin]:[];
+ }
  const targets=list(game.user?.targets).map(t=>t.actor).filter(Boolean);
  if(targets.length||kind==='damage')return targets;
  const controlled=(globalThis.canvas?.tokens?.controlled??[]).map(t=>t.actor).filter(Boolean);
+ const origin=netActor(element);
  return controlled.length?controlled:origin?[origin]:[];
 }
 export function guardNet1640(event,message=null,kind=null,element=null){
@@ -306,27 +311,41 @@ export function guardNet1640(event,message=null,kind=null,element=null){
  if(!netRecipients1640(kind,target).some(actor=>blockedQuickhack1640(message,actor)))return false;
  event.preventDefault();event.stopPropagation();event.stopImmediatePropagation?.();warn('Self-ICE перехватил этот скрипт. Снимите защищённую цель перед применением к остальным.');return true;
 }
-async function netDamage1640(element,message){
- const api=game.modules.get(NET)?.api;if(typeof api?.rollDamage!=='function')throw Error('Системный NET API урона недоступен.');
- const actor=netActor(element),attackCompatible=element.dataset.attackCompatible!=='false';
- let sourceItem=attackCompatible?actor?.items?.get?.(element.closest('[data-item-id]')?.dataset?.itemId):null;
- if(attackCompatible&&!sourceItem){const uuid=element.closest('[data-item-uuid]')?.dataset?.itemUuid;const resolved=uuid?await fromUuid(uuid):null;if(resolved?.actor===actor)sourceItem=resolved;}
- const targets=list(game.user.targets).map(t=>t.actor).filter(Boolean),targetActor=element.dataset.target==='self'?actor:targets.length===1?targets[0]:null;
- const child=await api.rollDamage({actor,sourceItem:sourceItem??null,targetActor,targetOptions:element.dataset.target==='self'?[]:targetActor?.getSelfRollOptions?.('target')??[],targetAmbiguous:element.dataset.target!=='self'&&targets.length>1,tier:element.dataset.tier,type:element.dataset.damageType,formula:element.dataset.formula||null,persistent:element.dataset.persistent==='true'||/продолж/i.test(element.textContent),attackCompatible,multiplier:Number(element.dataset.multiplier||1),flavor:element.textContent.trim()});
- if(child?.update)await child.update({[`flags.${MOD}.netOrigin1640`]:message.uuid??message.id});
+function recordNetDamageOrigin(message){
+ if(!Object.hasOwn(message.flags?.[NET]??{},'damageTargetActorUuid'))return;
+ const marker=message.flavor?.match(/ \[cpel-net-origin:([A-Za-z0-9]+)\]/u);
+ if(!marker)return;
+ const original=game.messages.get(marker[1]);
+ if(!quickhack1640(original))return;
+ message.updateSource({
+  flavor:message.flavor.replace(marker[0],''),
+  [`flags.${MOD}.netOrigin1640`]:original.uuid??original.id,
+ });
 }
 function wrapNetControls(message,root){
  if(!quickhack1640(message)||!root?.querySelectorAll)return;
  for(const kind of ['condition','effect','damage'])for(const control of root.querySelectorAll('.sf2e-net-'+kind)){
   // A per-control relay is independent of the NET capture-listener order, even in popouts.
   control.classList.remove('sf2e-net-'+kind);control.dataset.cpel1640NetControl=kind;
+  const id=message.id??message.uuid?.split('.').at(-1);
+  if(kind==='damage'&&id){
+   // NET reads textContent after resolving the script source asynchronously.
+   // The preCreate hook transfers this hidden marker to a child message flag.
+   const marker=control.ownerDocument.createElement('span');
+   marker.hidden=true;
+   marker.textContent=` [cpel-net-origin:${id}]`;
+   control.append(marker);
+  }
   const handler=event=>{
    if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
    event.preventDefault();event.stopPropagation();event.stopImmediatePropagation?.();
    if(guardNet1640(event,message,kind,control))return;
-   if(kind==='damage'){netDamage1640(control,message).catch(e=>{report(e);warn(e.message);});return;}
    control.classList.add('sf2e-net-'+kind);
-   try{control.dispatchEvent(new (control.ownerDocument.defaultView.MouseEvent)('click',{bubbles:true,composed:true,cancelable:true}));}finally{control.classList.remove('sf2e-net-'+kind);}
+   try{
+    control.dispatchEvent(new (control.ownerDocument.defaultView.MouseEvent)('click',{bubbles:true,composed:true,cancelable:true}));
+   }finally{
+    control.classList.remove('sf2e-net-'+kind);
+   }
   };
   control.addEventListener('click',event=>{if(control.classList.contains('sf2e-net-'+kind))return;handler(event);},{capture:true});
   control.addEventListener('keydown',handler,{capture:true});
@@ -370,6 +389,7 @@ if(globalThis.Hooks?.on){
  Hooks.on('updateWorldTime',()=>restoreCooldowns().catch(report));
  for(const hook of ['renderItemSheet','renderItemSheetV2','renderItemSheetPF2e','renderActorSheet','renderActorSheetV2'])Hooks.on(hook,renderControls);
  Hooks.on('renderChatMessageHTML',(message,html)=>{wrapNetControls(message,html);renderNetCard(message,html);guardDamageCard(message,html);});
+ Hooks.on('preCreateChatMessage',recordNetDamageOrigin);
  Hooks.on('getChatMessageContextOptions',guardDamageMenu);
  Hooks.once('ready',()=>{const module=game.modules.get(MOD);if(module)module.api={...(module.api??{}),activateImplant1640:activate1640,shootImpulse1640,migrateImplants1640};migrateImplants1640().then(restoreCooldowns).catch(report);});
 }

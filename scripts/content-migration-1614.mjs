@@ -1,10 +1,17 @@
 /** CPEL 1.6.14: conservative, repeatable fixes for known CPEL 1.6.13 item data. */
+import { hasForeignCompendiumSource, legacyLibraryItemId, sameLegacyRule } from './legacy-migration-source.mjs';
+
 const MOD = 'cyberpunk-equipment-library';
 const VERSION = '1.6.14';
 const IDS = Object.freeze({med:'CtbRLaOxC03UvIMx',bio:'FVAmUVuZ0olKe1r7',skull:'87524823f0f9ff98',launcher:'m9gqXL5NS8Xs0OkC',pistol:'eH7e04uOAUExwAC7',rifle:'sElAPO3dTELHSvdT'});
 const SPELL = 'Compendium.sf2e.spells.Item.sxQZ6yqTn0czJxVd';
 const OLD_GRENADE_DC = '10 + @item.level + @actor.system.abilities.str.mod';
 const ARMOR_MODULE = 'cyberpunk-remaster';
+const VELOCITY_IDS = new Set([IDS.pistol, IDS.rifle]);
+const VELOCITY_SOURCE_IDS = new Set(['e6cca3ee9f8fec91', '3c74479a3758866b']);
+const VELOCITY_RULE = { key: 'FlatModifier', type: 'status', value: 2, hideIfDisabled: false, selector: ['class'] };
+const VELOCITY_NOTE = 'Высокоскоростные боеприпасы дают +2 бонус обстоятельства к КС класса.';
+const VELOCITY_EFFECT = '<p><strong>Эффект боеприпаса</strong></p><p>Высокая скорость снаряда повышает сложность уклонения: пока эти патроны используются для выстрела, вы получаете <strong>+2 бонус обстоятельства к КС класса</strong> для связанной проверки.</p>';
 const asList=(collection)=>Array.isArray(collection?.contents)?collection.contents:Array.isArray(collection)?collection:typeof collection?.values==='function'?[...collection.values()]:[];
 const sourceOf=(doc)=>doc?._source??doc?.toObject?.(false)??doc??{};
 const getOriginalId=(src)=>{
@@ -17,6 +24,7 @@ const getOriginalId=(src)=>{
 const desc=(src)=>String(src?.system?.description?.value??'');
 const own=(value,key)=>Object.prototype.hasOwnProperty.call(value??{},key);
 function matching(src,id,name,signature){
+ if(hasForeignCompendiumSource(src))return false;
  const origin=getOriginalId(src);
  if(origin && origin!==id)return false;
  // Exact ID also catches world copies retaining the original document ID.
@@ -85,17 +93,41 @@ export function patch1614Source(input){
   const paragraph='<p><strong>Встроенная способность — гранатомётный залп:</strong> @UUID[Compendium.sf2e.spells.Item.sxQZ6yqTn0czJxVd]{Fireball (огненный взрыв)}. Область: взрыв радиусом 20 футов, базовый спасбросок Рефлекса, урон 6d6 огнём (ранг 3). <strong>КС</strong> = 10 + уровень оружия + модификатор Силы владельца. Чтобы разыграть встроенную способность без стороннего ItemCast, откройте предмет и нажмите «Гранатомётный залп» (CPEL); используется встроенный магазин на 2 заряда.</p>';
   if(!desc(src).includes('Встроенная способность — гранатомётный залп'))setDescription(desc(src)+paragraph);
  }
- const velocity=[[IDS.pistol,'Пистолетные патроны: Высокоскоростные'],[IDS.rifle,'Винтовочные патроны: Высокоскоростные']];
- for(const [id,name] of velocity){
-  if(!matching(src,id,name,s=>desc(s).includes('высокоскоростн')&&s.system?.rules?.some(r=>r.key==='FlatModifier'&&r.value===2)))continue;
-  setDescription(desc(src).replaceAll('бонус обстоятельства к КС класса','бонус состояния к КС класса'));
-  setRuleChanges(r=>{
-   if(r.key==='FlatModifier'&&r.type==='circumstance'&&r.value===2&&(r.selector==='class'||Array.isArray(r.selector)&&r.selector.includes('class'))){r.type='status';return true;}
-   if(r.key==='Note'&&typeof r.text==='string'&&r.text.includes('Высокоскоростные боеприпасы дают +2 бонус обстоятельства')){r.text=r.text.replaceAll('бонус обстоятельства','бонус состояния');return true;}
-   return false;
-  });
- }
+ changed=patchHighVelocityAmmo(src)||changed;
  return {source:src,changed};
+}
+function patchHighVelocityAmmo(source) {
+ const arsenal=source.flags?.world?.neonForgeArsenal;
+ const id=legacyLibraryItemId(source,'weapons');
+ const legacyArsenal=!source._stats?.compendiumSource && arsenal?.sourcePack==='arsenal-ammunition' && VELOCITY_SOURCE_IDS.has(arsenal.sourceId);
+ if(source.type!=='ammo' || hasForeignCompendiumSource(source) || !(VELOCITY_IDS.has(id)||legacyArsenal))return false;
+
+ const system=source.system??{};
+ const description=desc(source);
+ const corrected=description.replace(VELOCITY_EFFECT,VELOCITY_EFFECT.replace('обстоятельства','состояния'));
+ if(description!==corrected)system.description.value=corrected;
+ if(!Array.isArray(system.rules))return description!==corrected;
+
+ let inserted=false;
+ let stockNote=false;
+ const rules=system.rules.flatMap(rule=>{
+  if(rule?.key==='Note' && rule.title==='Высокоскоростной боеприпас' && rule.selector==='{item|_id}-attack'){
+   if(rule.text===VELOCITY_NOTE || rule.text===VELOCITY_NOTE.replace('обстоятельства','состояния'))stockNote=true;
+   if(rule.text===VELOCITY_NOTE)return [{...rule,text:VELOCITY_NOTE.replace('обстоятельства','состояния')}];
+  }
+  if(rule?.type!=='status' && rule?.type!=='circumstance')return [rule];
+  const selector=rule.selector==='class'?['class']:rule.selector;
+  if(!sameLegacyRule({...rule,selector,type:'status'},VELOCITY_RULE))return [rule];
+  if(inserted)return [];
+  inserted=true;
+  return [{...rule,type:'status'}];
+ });
+ if(!inserted && stockNote && !rules.some(rule=>rule?.key==='FlatModifier' && asList(rule.selector==='class'?['class']:rule.selector).includes('class'))){
+  rules.push(structuredClone(VELOCITY_RULE));
+ }
+ const changed=JSON.stringify(system.rules)!==JSON.stringify(rules);
+ if(changed)system.rules=rules;
+ return changed||description!==corrected;
 }
 function buildUpdate(original,patched){
  const updates={};
@@ -140,4 +172,13 @@ if(globalThis.Hooks?.once)Hooks.once('ready',async()=>{
  const api=globalThis.game?.modules?.get?.(MOD);
  if(api)api.api={...(api.api??{}),migrate1614Copies};
  await migrate1614Copies();
+});
+if(globalThis.Hooks?.on)Hooks.on('createItem',async(item,options={},userId=null)=>{
+ if(options[MOD]?.migration1614 || (userId && globalThis.game?.user?.id && userId!==game.user.id))return;
+ const original=sourceOf(item);
+ if(original.type!=='ammo' || typeof item?.update!=='function')return;
+ const source=structuredClone(original);
+ if(!patchHighVelocityAmmo(source))return;
+ try{await item.update(buildUpdate(original,source),{render:false,[MOD]:{migration1614:true}});}
+ catch(error){console.warn(`[${MOD}] ${VERSION}: миграция предмета ${item.name??item.id}`,error);}
 });

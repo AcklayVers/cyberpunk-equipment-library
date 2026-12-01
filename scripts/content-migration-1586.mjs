@@ -1,30 +1,13 @@
+import { hasForeignCompendiumSource, legacyLibraryItemId, sameLegacyRule } from './legacy-migration-source.mjs';
+
 const MODULE_ID = "cyberpunk-equipment-library";
 const VERSION = "1.5.87";
-const WEAPON_SOURCE_PREFIX = `Compendium.${MODULE_ID}.weapons.Item.`;
 
-const HIGH_VELOCITY_IDS = new Set(["eH7e04uOAUExwAC7", "sElAPO3dTELHSvdT"]);
 const TRACER_IDS = new Set(["bkX4BlWfysEidZJd", "3gqkyGqJgvpi6kI7"]);
-const HIGH_VELOCITY_NAMES = new Set([
-  "Пистолетные патроны: Высокоскоростные",
-  "Винтовочные патроны: Высокоскоростные",
-]);
-const TRACER_NAMES = new Set([
-  "Пистолетные патроны: Трассирующие",
-  "Винтовочные патроны: Трассирующие",
-]);
-const SPECIAL_WEAPONS = new Map([
-  ["fy9yQF5q7N7dE87E", "Sternmeyer M-04 «Изменяемая штурмовка»"],
-  ["cdc9oKbmkw84zD0D", "Tsunami Arms «Спираль»"],
-]);
-const SPECIAL_NAMES = new Set(SPECIAL_WEAPONS.values());
+const TRACER_ARSENAL_IDS = new Set(['421817b78a5aa908', 'd92b519907da5b60']);
+const SPECIAL_WEAPONS = new Set(['fy9yQF5q7N7dE87E', 'cdc9oKbmkw84zD0D']);
+const SPECIAL_ARSENAL_IDS = new Set(['79b36b22e7b860d7', 'd6779b7b985bdecd']);
 
-const HIGH_RULE = Object.freeze({
-  key: "FlatModifier",
-  type: "circumstance",
-  value: 2,
-  hideIfDisabled: false,
-  selector: ["class"],
-});
 const TRACER_RULE = Object.freeze({
   key: "FlatModifier",
   type: "status",
@@ -47,129 +30,92 @@ function isPrimaryActiveGM() {
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return Boolean(active.length && globalThis.game?.user?.id === active[0].id);
 }
-function sourceId(source) {
-  for (const ref of [source?._stats?.compendiumSource, source?.flags?.core?.sourceId, source?.sourceId]) {
-    if (typeof ref === "string" && ref.startsWith(WEAPON_SOURCE_PREFIX)) return ref.slice(WEAPON_SOURCE_PREFIX.length);
-  }
-  return source?._id ?? null;
-}
-function fromLibraryWeapons(source) {
-  const refs = [source?._stats?.compendiumSource, source?.flags?.core?.sourceId, source?.sourceId];
-  if (refs.some((ref) => typeof ref === "string" && ref.startsWith(WEAPON_SOURCE_PREFIX))) return true;
-  const pack = source?.flags?.world?.neonForgeArsenal?.sourcePack;
-  return typeof pack === "string" && pack.startsWith("arsenal-");
-}
 function selectors(rule) {
   if (Array.isArray(rule?.selector)) return rule.selector;
   return typeof rule?.selector === "string" ? [rule.selector] : [];
 }
-function installRule(rules, wanted) {
+function installTracerRule(rules, stockNote) {
   const out = [];
   let inserted = false;
   for (const rule of rules ?? []) {
-    if (rule?.key === "FlatModifier" && rule?.type === wanted.type && selectors(rule).includes("class")) {
+    if ([1, 2].includes(rule?.value) && sameLegacyRule({ ...rule, value: 1, selector: selectors(rule) }, TRACER_RULE)) {
       if (!inserted) {
-        out.push(structuredClone(wanted));
+        out.push({ ...rule, value: 1 });
         inserted = true;
       }
       continue;
     }
     out.push(rule);
   }
-  if (!inserted) out.push(structuredClone(wanted));
+  if (!inserted && stockNote && !out.some(rule => rule?.key === 'FlatModifier' && selectors(rule).includes('class'))) {
+    out.push(structuredClone(TRACER_RULE));
+  }
   return out;
 }
-function replaceEffectParagraph(description, html) {
-  return String(description ?? "").replace(
-    /<p><strong>Эффект боеприпаса<\/strong><\/p><p>.*?<\/p>/su,
-    html,
-  );
-}
-function patchAmmo(source, kind) {
-  const system = (source.system ??= {});
-  const rules = structuredClone(system.rules ?? []);
-  if (kind === "high") {
-    for (const rule of rules) {
-      if (rule?.key === "Note" && rule?.title === "Высокоскоростной боеприпас") {
-        rule.text = "Высокоскоростные боеприпасы дают +2 бонус обстоятельства к КС класса.";
-      }
+function patchTracerAmmo(source) {
+  const system = source.system;
+  if (!system) return;
+  const oldNote = 'Трассирующие боеприпасы дают +2 бонус состояния к КС класса.';
+  const newNote = oldNote.replace('+2', '+1');
+  let stockNote = false;
+  if (Array.isArray(system.rules)) {
+    for (const rule of system.rules) {
+      if (rule?.key !== 'Note' || rule.title !== 'Трассирующие боеприпасы' || rule.selector !== '{item|_id}-damage') continue;
+      if (rule.text === oldNote) rule.text = newNote;
+      if (rule.text === newNote) stockNote = true;
     }
-    system.rules = installRule(rules, HIGH_RULE);
-    system.description ??= {};
-    system.description.value = replaceEffectParagraph(
-      system.description.value,
-      '<p><strong>Эффект боеприпаса</strong></p><p>Высокая скорость снаряда повышает сложность уклонения: пока эти патроны используются для выстрела, вы получаете <strong>+2 бонус обстоятельства к КС класса</strong> для связанной проверки.</p>',
-    );
-  } else {
-    for (const rule of rules) {
-      if (rule?.key === "Note" && rule?.title === "Трассирующие боеприпасы") {
-        rule.text = "Трассирующие боеприпасы дают +1 бонус состояния к КС класса.";
-      }
-    }
-    system.rules = installRule(rules, TRACER_RULE);
-    system.description ??= {};
-    system.description.value = replaceEffectParagraph(
-      system.description.value,
-      '<p><strong>Эффект боеприпаса</strong></p><p>Трассирующий след помогает корректировать огонь: пока эти патроны используются для выстрела, вы получаете <strong>+1 бонус состояния к КС класса</strong> для связанной проверки.</p>',
-    );
+    system.rules = installTracerRule(system.rules, stockNote);
+  }
+  const text = system.description?.value;
+  if (typeof text === 'string') {
+    const effect = '<p><strong>Эффект боеприпаса</strong></p><p>Трассирующий след помогает корректировать огонь: пока эти патроны используются для выстрела, вы получаете <strong>+2 бонус состояния к КС класса</strong> для связанной проверки.</p>';
+    system.description.value = text.replace(effect, effect.replace('+2', '+1'));
   }
 }
 function normalizeWeaponDamage(source) {
-  if (source?.type !== "weapon") return;
-  const system = (source.system ??= {});
-  const damage = system.damage;
-  if (damage && Number(damage.dice) > 0) damage.dice = 1;
+  if (source?.type !== 'weapon' || hasForeignCompendiumSource(source)) return;
+  const damage = source.system?.damage;
 
   const rebuild = source?.flags?.world?.neonForgeSf2eRebuild;
-  if (rebuild && typeof rebuild === "object") {
-    rebuild.baseDamageDice = 1;
+  if (damage?.dice > 1 && rebuild?.baseDamageDice === 1 && rebuild.derivedDamageDice === damage.dice) {
+    damage.dice = 1;
     rebuild.derivedDamageDice = 1;
   }
 
-  for (const subitem of system.subitems ?? []) {
-    if (subitem?.type !== "weapon") continue;
-    const subDamage = subitem.system?.damage;
-    if (subDamage && Number(subDamage.dice) > 0) subDamage.dice = 1;
-    const subRebuild = subitem?.flags?.world?.neonForgeSf2eRebuild;
-    if (subRebuild && typeof subRebuild === "object") {
-      subRebuild.baseDamageDice = 1;
-      subRebuild.derivedDamageDice = 1;
-    }
-  }
+  for (const subitem of source.system?.subitems ?? []) normalizeWeaponDamage(subitem);
 }
 function patchSpecialWeapon(source) {
-  const system = (source.system ??= {});
-  system.range = 100;
-  system.damage ??= {};
-  system.damage.dice = 1;
-  system.damage.die = "d8";
-
-  source.flags ??= {};
-  source.flags.world ??= {};
-  const rebuild = source.flags.world.neonForgeSf2eRebuild;
-  if (rebuild && typeof rebuild === "object") {
-    rebuild.baseDamageDice = 1;
-    rebuild.derivedDamageDice = 1;
-  }
-  const meta = source.flags.world.neonForgeSourceMeta;
-  if (meta && typeof meta === "object") {
-    meta.damage = "1d8 piercing";
+  const system = source.system;
+  const meta = source.flags?.world?.neonForgeSourceMeta;
+  if (!system || !meta) return;
+  if (typeof system.range === 'number' && system.range === meta.range && system.range !== 100) {
+    system.range = 100;
     meta.range = 100;
     meta.rangeFeet = 100;
+  }
+  const damage = system.damage;
+  if (damage?.dice === 1 && damage.damageType === 'piercing' && `1${damage.die} piercing` === meta.damage) {
+    damage.die = 'd8';
+    meta.damage = '1d8 piercing';
   }
 }
 
 export function patch1586Source(input) {
   const source = input ?? {};
-  if (!fromLibraryWeapons(source)) return { source, changed: false };
+  if (hasForeignCompendiumSource(source)) return { source, changed: false };
+  const id = legacyLibraryItemId(source, 'weapons');
+  const arsenal = source.flags?.world?.neonForgeArsenal;
+  const legacyArsenal = !source._stats?.compendiumSource && typeof arsenal?.sourcePack === 'string' && arsenal.sourcePack.startsWith('arsenal-');
+  if (!id && !legacyArsenal) return { source, changed: false };
   const before = JSON.stringify(source);
-  const id = sourceId(source);
-  const name = String(source.name ?? "");
 
   normalizeWeaponDamage(source);
-  if (HIGH_VELOCITY_IDS.has(id) || HIGH_VELOCITY_NAMES.has(name)) patchAmmo(source, "high");
-  if (TRACER_IDS.has(id) || TRACER_NAMES.has(name)) patchAmmo(source, "tracer");
-  if (SPECIAL_WEAPONS.has(id) || SPECIAL_NAMES.has(name)) patchSpecialWeapon(source);
+  if (source.type === 'ammo' && (TRACER_IDS.has(id) || (legacyArsenal && TRACER_ARSENAL_IDS.has(arsenal.sourceId)))) {
+    patchTracerAmmo(source);
+  }
+  if (source.type === 'weapon' && (SPECIAL_WEAPONS.has(id) || (legacyArsenal && SPECIAL_ARSENAL_IDS.has(arsenal.sourceId)))) {
+    patchSpecialWeapon(source);
+  }
 
   return { source, changed: before !== JSON.stringify(source) };
 }

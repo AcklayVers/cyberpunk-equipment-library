@@ -2,6 +2,7 @@ import { isLibraryItemSource } from "./library-item-scope.mjs";
 
 const LIBRARY_PREFIX = "Compendium.cyberpunk-equipment-library.";
 const CONDITION_PREFIX = "Compendium.sf2e.conditions.Item.";
+const HANDBOOK_PREFIX = "Compendium.sf2e.journals.JournalEntry.S55aqwWIzpQRFhcq.JournalEntryPage.";
 const CONDITION_IDS = {
   Deafened: "9PR9y0bi4JPKnHPR",
   Dying: "yZRUzMqrMmfLu0V1",
@@ -34,6 +35,15 @@ function conditionMarkup(text) {
     .replace(/Compendium\.sf2e\.conditions\.Item\.Deafened(?![A-Za-z0-9])/gu, DEAFENED_UUID)
     .replace(/@Condition\[(Deafened|Dying|Petrified|Sickened)\]/gu,
       (_match, condition) => "@UUID[" + CONDITION_PREFIX + CONDITION_IDS[condition] + "]");
+}
+
+function handbookMarkup(text) {
+  return text
+    .replaceAll(
+      HANDBOOK_PREFIX + "q2chuQ4Am5puc9Cc#nochnoe-zrenie-i-silьnoe-nochnoe-zrenie]",
+      HANDBOOK_PREFIX + "q2chuQ4Am5puc9Cc#darkvision-and-greater-darkvision]",
+    )
+    .replaceAll(HANDBOOK_PREFIX + "z68vgV2XWhi1KYEP#ukrytie]", HANDBOOK_PREFIX + "z68vgV2XWhi1KYEP#cover]");
 }
 
 function reflexMarkup(text) {
@@ -69,7 +79,7 @@ function updateItem(source, refs) {
   for (const key of ["value", "gm"]) {
     const previous = system.description?.[key];
     if (typeof previous !== "string") continue;
-    let next = conditionMarkup(previous);
+    let next = handbookMarkup(conditionMarkup(previous));
     if (normalizeSave) next = normalizeSave(next);
     if (key === "value" && source.type === "consumable" && system.category === "drug" &&
         hasSubstanceStages(next) && /@UUID\[[^\]]+\]\{Применить (?:эффект|стади)/iu.test(next) &&
