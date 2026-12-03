@@ -1,4 +1,5 @@
 import { hasSubstanceStages } from "./catalog-item-corrections-1646.mjs";
+import { shouldAutoApplySf2eSubstance } from "./sf2e-substance-parity.mjs";
 
 const MODULE_ID = "cyberpunk-equipment-library";
 const GEAR_PREFIX = `Compendium.${MODULE_ID}.gear.Item.`;
@@ -19,7 +20,7 @@ export function shouldAutoApplyConsumable(item) {
   if (item?.type !== "consumable") return false;
   const category = String(item?.system?.category ?? "").toLowerCase();
   if (category === "poison" || hasSubstanceStages(item.system?.description?.value)) return false;
-  if (SELF_USE_CATEGORIES.has(category)) return true;
+  if (SELF_USE_CATEGORIES.has(category) || shouldAutoApplySf2eSubstance(item)) return true;
 
   const traits = new Set(item?.system?.traits?.value ?? []);
   return traits.has("drug") || traits.has("elixir") || traits.has("mutagen");
@@ -103,15 +104,16 @@ async function applyEffect(actor, effect, effectUuid) {
   const existing = actorItems.filter(
     (item) => item?.type === "effect" && effectSourceId(item) === effectUuid,
   );
+  const created = await actor.createEmbeddedDocuments("Item", [cloneEffectSource(effect, effectUuid)], {
+    [MODULE_ID]: { substanceAutoEffect: true },
+  });
+  if (!created?.length) return false;
   if (existing.length && actor.deleteEmbeddedDocuments) {
     await actor.deleteEmbeddedDocuments("Item", existing.map((item) => item.id), {
       render: false,
       [MODULE_ID]: { substanceAutoEffect: true, refresh: true },
     });
   }
-  await actor.createEmbeddedDocuments("Item", [cloneEffectSource(effect, effectUuid)], {
-    [MODULE_ID]: { substanceAutoEffect: true },
-  });
   return true;
 }
 
@@ -154,8 +156,7 @@ export async function handleSubstanceConsumptionMessage(message, options = {}, u
   }
 
   try {
-    await applyEffect(actor, effect, effectUuid);
-    return true;
+    return await applyEffect(actor, effect, effectUuid);
   } catch (error) {
     console.warn(`[${MODULE_ID}] v1.5.65: не удалось автоматически применить ${effect.name ?? effectUuid}`, error);
     return false;

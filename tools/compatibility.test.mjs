@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { migrateItemIcons, migrateIconSource } from '../scripts/item-image-migration.mjs';
-import { shouldAutoApplyConsumable } from '../scripts/substance-auto-effects-1565.mjs';
+import { handleSubstanceConsumptionMessage, shouldAutoApplyConsumable } from '../scripts/substance-auto-effects-1565.mjs';
 import { buildSubstanceSources, seedSubstances1555 } from '../scripts/substances-1555.mjs';
 import { substance1571UpdateData } from '../scripts/condition-links-1571.mjs';
 import { catalogItemUpdate1646 } from '../scripts/catalog-item-corrections-1646.mjs';
@@ -137,6 +137,58 @@ test('existing equipment copies use the indexed SF2e handbook anchors', () => {
   assert.deepEqual(catalogItemUpdate1646(source), {
     'system.description.value': `@UUID[${heading}q2chuQ4Am5puc9Cc#darkvision-and-greater-darkvision]{Ночное зрение} @UUID[${heading}z68vgV2XWhi1KYEP#cover]{Укрытие}`,
   });
+});
+
+test('ported PF2e substance rules replace stock mistakes and keep added house rules', () => {
+  const gear = 'Compendium.cyberpunk-equipment-library.gear.Item.';
+  const blocker = { key: 'FlatModifier', selector: 'acrobatics', type: 'status', value: 9 };
+  const conditions = ['fBnFDH2MTzgFijKf', 'yblD8fOR1J8rDwEQ', 'Yl48xTdMh3aeQYL2'];
+  const source = {
+    type: 'effect', _stats: { compendiumSource: gear + 'e09f1172bc8068cc' },
+    system: {
+      rules: [...conditions.map(id => ({
+        key: 'GrantItem', uuid: 'Compendium.sf2e.conditions.Item.' + id, inMemoryOnly: true,
+      })), blocker],
+    },
+  };
+  const patch = catalogItemUpdate1646(source);
+  assert.deepEqual(patch['system.rules'], [
+    { key: 'FlatModifier', selector: 'damage', type: 'status', value: 2,
+      predicate: ['item:damage:category:physical'] },
+    blocker,
+  ]);
+  source.system.rules = patch['system.rules'];
+  assert.equal(catalogItemUpdate1646(source), null);
+  source._stats.duplicateSource = 'Compendium.other.effects.Item.e09f1172bc8068cc';
+  assert.equal(catalogItemUpdate1646(source), null);
+});
+
+test('canceling a replacement effect keeps the previously applied dose', async () => {
+  const prefix = 'Compendium.cyberpunk-equipment-library.gear.Item.';
+  const dose = prefix + 'old-dose';
+  const effect = prefix + 'newEffect';
+  const calls = [];
+  const actor = {
+    items: [{ id: 'activeEffect', type: 'effect', sourceId: effect }],
+    async createEmbeddedDocuments() { calls.push('create'); return []; },
+    async deleteEmbeddedDocuments() { calls.push('delete'); },
+  };
+  globalThis.game = { user: { id: 'owner' } };
+  globalThis.fromUuid = async uuid => {
+    if (uuid === effect) return { type: 'effect', system: { rules: [{ key: 'ChoiceSet' }] } };
+    if (uuid === dose) return { type: 'consumable', system: {
+      category: 'mutagen', description: { value: `@UUID[${effect}]{Применить эффект}` },
+    } };
+    return null;
+  };
+  try {
+    const message = { actor, flags: { sf2e: { origin: { type: 'consumable', sourceId: dose } } } };
+    assert.equal(await handleSubstanceConsumptionMessage(message, {}, 'owner'), false);
+    assert.deepEqual(calls, ['create']);
+  } finally {
+    delete globalThis.game;
+    delete globalThis.fromUuid;
+  }
 });
 
 // Exercise the existing init hook: normalization must run before SF2e creates

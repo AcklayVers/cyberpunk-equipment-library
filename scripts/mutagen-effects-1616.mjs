@@ -1,5 +1,6 @@
 /** CPEL 1.6.16: restore intended mutagen effects without overwriting unrelated item data. */
 import {MUTAGEN_EFFECT_IDS_1616} from './data/mutagen-effect-ids-1616.mjs';
+import {hasMutagenParity1649} from './mutagen-parity-1649.mjs';
 const MOD='cyberpunk-equipment-library';
 const FAMILIES_BY_ID=new Map(Object.entries(MUTAGEN_EFFECT_IDS_1616));
 const IDs=new Set(FAMILIES_BY_ID.keys());
@@ -57,7 +58,7 @@ export function patchMutagenEffect1616(input){
  case 'Panopticon':
  case 'TremorSense':{
   // Their perception bonus is only for specific senses, not every Perception check.
-  src.system.rules=rules.filter(r=>!(r.key==='FlatModifier'&&r.selector==='perception'&&r.type==='item'&&r.value===2));
+  src.system.rules=rules.filter(r=>!(r.key==='FlatModifier'&&r.selector==='perception'&&r.type==='item'&&r.value===2&&!r.predicate?.length));
   break;
  }
  case 'FlexJoint':{
@@ -73,10 +74,7 @@ export function patchMutagenEffect1616(input){
   add(newRule('AdjustDegreeOfSuccess',{selector:'skill-check',predicate:['action:recall-knowledge'],adjustment:{criticalFailure:'one-degree-better'}}),r=>r.key==='AdjustDegreeOfSuccess'&&r.selector==='skill-check'&&r.adjustment?.criticalFailure==='one-degree-better');
   break;
  }
- case 'Duplex':{
-  for(const r of rules)if(r.key==='FlatModifier'&&Array.isArray(r.selector)&&r.selector.includes('int-skill-check'))r.selector=r.selector.map(s=>s==='int-skill-check'?'int-based':s==='wis-skill-check'?'wis-based':s);
-  break;
- }
+
  case 'Hemofury':{
   const base=rules.find(r=>r.key==='FlatModifier'&&r.type==='item'&&Array.isArray(r.selector)&&r.selector.includes('fortitude')&&r.selector.includes('reflex')&&!r.predicate);
   for(const r of rules)if(r.key==='FlatModifier'&&r.type==='item'&&Array.isArray(r.selector)&&r.selector.includes('will')&&r.predicate?.length&&base){r.selector=['fortitude','reflex'];r.value=base.value+1;}
@@ -119,10 +117,11 @@ function primaryGM(){
  const g=globalThis.game;const active=asList(g?.users).filter(u=>u.active&&u.isGM).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
  return Boolean(active[0]&&g.user?.id===active[0].id);
 }
-export async function migrate1616Copies(){
+export async function migrate1616Copies({skipParityEffects=false}={}){
  const result={scanned:0,updated:0,failed:0};if(!primaryGM())return result;
  const seen=new Set();
  async function visit(doc){if(!doc||seen.has(doc))return;seen.add(doc);result.scanned++;
+  if(skipParityEffects&&hasMutagenParity1649(originalId(currentSource(doc))))return;
   const update=migration1616UpdateForDocument(doc);if(!update||typeof doc.update!=='function')return;
   try{await doc.update(update,{render:false,[MOD]:{migration1616:true}});result.updated++;}
   catch(error){result.failed++;console.warn(`[${MOD}] 1.6.16 migration failed for ${doc.name??doc.id}`,error);}
@@ -139,5 +138,6 @@ export async function migrate1616Copies(){
 if(globalThis.Hooks?.once)Hooks.once('ready',async()=>{
  const module=globalThis.game?.modules?.get?.(MOD);
  if(module)module.api={...(module.api??{}),migrate1616Copies};
- await migrate1616Copies();
+ // The current catalog migration repairs these copies in one update on ready.
+ await migrate1616Copies({skipParityEffects:true});
 });

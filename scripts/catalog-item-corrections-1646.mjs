@@ -1,4 +1,8 @@
 import { isLibraryItemSource } from "./library-item-scope.mjs";
+import { substanceParityUpdate1649 } from "./substance-parity-1649.mjs";
+import { sf2eSubstanceParityUpdate } from "./sf2e-substance-parity.mjs";
+import { hasMutagenParity1649, mutagenParityUpdate } from "./mutagen-parity-1649.mjs";
+import { patchMutagenEffect1616 } from "./mutagen-effects-1616.mjs";
 
 const LIBRARY_PREFIX = "Compendium.cyberpunk-equipment-library.";
 const CONDITION_PREFIX = "Compendium.sf2e.conditions.Item.";
@@ -67,11 +71,11 @@ export function grenadeClassFortitudeMarkup(text) {
     .replace(/повторной Рефлекс(?:ю|ом)/gu, "повторной проверкой Стойкости");
 }
 
-function updateItem(source, refs) {
+function updateItem(source, refs, options = {}) {
   const { system = {} } = source;
+  const ids = [source._id, ...refs.map(ref => ref.split(".").at(-1))];
   let normalizeSave;
   if (["ammo", "weapon"].includes(source.type)) {
-    const ids = [source._id, ...refs.map(ref => ref.split(".").at(-1))];
     if (ids.some(usesGrenadeClassFortitude)) normalizeSave = grenadeClassFortitudeMarkup;
     else if (ids.some(id => CLASS_REFLEX_ITEMS.has(id))) normalizeSave = reflexMarkup;
   }
@@ -104,6 +108,21 @@ function updateItem(source, refs) {
   if (source.type === "consumable" && system.identification?.unidentified?.img === MISSING_ICON) {
     update["system.identification.unidentified.img"] = CONSUMABLE_ICON;
   }
+  if (["effect", "consumable"].includes(source.type)) {
+    for (const apply of [substanceParityUpdate1649, sf2eSubstanceParityUpdate]) {
+      const changes = ids.map(id => apply(source, id, options)).find(Boolean);
+      if (changes) Object.assign(update, changes);
+    }
+  }
+  if (source.type === "effect") {
+    const id = ids.find(hasMutagenParity1649);
+    if (id) {
+      const legacy = patchMutagenEffect1616(source);
+      if (legacy !== source) update["system.rules"] = legacy.system.rules;
+      const changes = mutagenParityUpdate(legacy, id, options);
+      if (changes) Object.assign(update, changes);
+    }
+  }
   if (Array.isArray(system.subitems)) {
     const subitems = system.subitems.map(child => {
       const changes = updateItem(child, []);
@@ -130,5 +149,7 @@ export function catalogItemUpdate1646(item, { trusted = false } = {}) {
   const refs = [item.sourceId, source._stats?.compendiumSource, source._stats?.duplicateSource, source.flags?.core?.sourceId]
     .filter(ref => typeof ref === "string" && ref.startsWith("Compendium."));
   if (!trusted && (refs.some(ref => !ref.startsWith(LIBRARY_PREFIX)) || !isLibraryItemSource(item))) return null;
-  return updateItem(source, refs);
+  const actor = item.actor ?? item.parent;
+  const existingActorEffect = source.type === "effect" && actor?.items?.has?.(item.id ?? source._id) === true;
+  return updateItem(source, refs, { existingActorEffect });
 }
