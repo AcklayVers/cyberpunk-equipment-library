@@ -1,5 +1,11 @@
 import { sanitizeStandaloneItemForRulePreparation } from "./parent-item-rule-guard.mjs";
 import { isLibraryPhysicalItem } from "./library-item-scope.mjs";
+import {
+  installPairedSkillImplantLimit,
+  installPairedSkillStackGuard,
+  preparePairedSkillImplant,
+} from "./paired-skill-implants.mjs";
+import { remasterCyberwareTab } from "../neon-forge/runtime/remaster-npc-chrome-bridge.mjs";
 
 const MODULE_ID = "cyberpunk-equipment-library";
 const PATCH_MARK = Symbol.for(`${MODULE_ID}.armorResilientZero`);
@@ -83,9 +89,14 @@ Hooks.once("init", () => {
     function patchedPrepareRuleElements(...args) {
       normalizeQuicklockForRulePreparation(this);
       if (isLibraryPhysicalItem(this)) sanitizeStandaloneItemForRulePreparation(this);
-      return originalPrepareRuleElements.apply(this, args);
+      return preparePairedSkillImplant(this, remasterCyberwareTab(), () => originalPrepareRuleElements.apply(this, args));
     }
     Object.defineProperty(patchedPrepareRuleElements, RULE_PREPARE_PATCH_MARK, { value: true });
     proto.prepareRuleElements = patchedPrepareRuleElements;
   }
+});
+
+Hooks.once("setup", () => {
+  installPairedSkillImplantLimit(remasterCyberwareTab());
+  installPairedSkillStackGuard(CONFIG.PF2E?.Item?.documentClasses?.equipment);
 });

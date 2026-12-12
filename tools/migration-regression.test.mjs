@@ -6,6 +6,8 @@ import { patch1582Source } from '../scripts/content-migration-1582.mjs';
 import { patch1585Source } from '../scripts/content-migration-1585.mjs';
 import { patch1586Source } from '../scripts/content-migration-1586.mjs';
 import { patch1614Source } from '../scripts/content-migration-1614.mjs';
+import { catalogItemUpdate1646 } from '../scripts/catalog-item-corrections-1646.mjs';
+import { installPairedSkillImplantLimit, installPairedSkillStackGuard, preparePairedSkillImplant } from '../scripts/paired-skill-implants.mjs';
 
 const IMPLANTS = 'Compendium.cyberpunk-equipment-library.implants.Item.';
 const WEAPONS = 'Compendium.cyberpunk-equipment-library.weapons.Item.';
@@ -14,6 +16,92 @@ const ROCKLIN = '5qUXt6895sLJBFj6';
 const TITAN = 'ApxTitanStr1583A';
 const CUSTOM_RULE = { key: 'FlatModifier', selector: 'acrobatics', type: 'item', value: 13 };
 const CUSTOM_TEXT = '<p>Моё описание.</p>';
+
+const REMASTER = 'cyberpunk-remaster';
+const CRAFTING_I = '081fdcbd108b101d';
+const CRAFTING_II = '9f76546d3dc42d88';
+const LIMB = '6SWUJNI8WHy14YXz';
+
+function craftingModule(sourceId, id, parentId, installed = true) {
+  const item = copy(IMPLANTS + sourceId, 'Микроманипулятор');
+  item.id = id;
+  item.flags = { [REMASTER]: { installed, parentId, exclusiveFamily: 'skill-crafting-arms' } };
+  return item;
+}
+
+test('paired implants migrate surgically and the reinforced limb has zero slot cost', () => {
+  const item = craftingModule(CRAFTING_I, 'first', 'base');
+  const changes = catalogItemUpdate1646(item);
+  assert.equal(changes[`flags.${REMASTER}.exclusiveFamily`], '');
+  assert.equal(changes['system.rules'][0], item.system.rules[0]);
+  assert.match(changes['system.description.value'], /Моё описание.*Сопряжение/u);
+  assert.deepEqual(changes['system.rules'][1], {
+    key: 'FlatModifier', selector: 'crafting', type: 'circumstance', value: 1,
+    slug: 'cpel-paired-skill-crafting', label: 'Сопряжение — Микроманипулятор',
+  });
+  item.system.rules = changes['system.rules'];
+  item.system.description.value = changes['system.description.value'];
+  item.flags[REMASTER].exclusiveFamily = '';
+  assert.equal(catalogItemUpdate1646(item), null);
+  item._stats.compendiumSource = 'Compendium.other.implants.Item.' + CRAFTING_I;
+  assert.equal(catalogItemUpdate1646(item), null);
+
+  const limb = copy(IMPLANTS + LIMB, 'Обновлённая усиленная киберконечность');
+  limb.flags = { [REMASTER]: { slotsUsed: 1, parentId: 'base', installed: true } };
+  limb.system.description.value += '<p><strong>Слоты:</strong> 1</p>';
+  assert.deepEqual(catalogItemUpdate1646(limb), {
+    [`flags.${REMASTER}.slotsUsed`]: 0,
+    'system.description.value': CUSTOM_TEXT + '<p><strong>Слоты:</strong> 0</p>',
+  });
+});
+
+test('pairing requires two mounted modules, supports mixed grades and caps installations per series', () => {
+  class CyberwareTab {
+    static isInstalled = item => item.flags?.[REMASTER]?.installed === true;
+    static getImplantType = item => item.implantType;
+    static getFlag = (item, key) => item.flags?.[REMASTER]?.[key];
+    static installationValidation = (_actor, item) => item.nativeError ?? null;
+  }
+  const base = { id: 'base', implantType: 'base', flags: { [REMASTER]: { installed: true } } };
+  const first = craftingModule(CRAFTING_I, 'first', base.id);
+  const second = craftingModule(CRAFTING_II, 'second', base.id, false);
+  const third = craftingModule(CRAFTING_I, 'third', null, false);
+  const actor = { items: [base, first, second, third] };
+  first.actor = actor;
+  first.system.rules = catalogItemUpdate1646(first)['system.rules'];
+  const prepare = () => preparePairedSkillImplant(first, CyberwareTab, () => first.system.rules.at(-1));
+  assert.equal(prepare().ignored, true);
+  assert.equal(first.system.rules.at(-1).ignored, undefined);
+
+  installPairedSkillImplantLimit(CyberwareTab);
+  assert.equal(CyberwareTab.installationValidation(actor, second), null);
+  second.flags[REMASTER].installed = true;
+  assert.equal(prepare().ignored, undefined);
+  assert.match(CyberwareTab.installationValidation(actor, third), /два модуля/u);
+  assert.equal(CyberwareTab.installationValidation(actor, first), null);
+  assert.equal(CyberwareTab.installationValidation(actor, { ...third, nativeError: 'slot error' }), 'slot error');
+  assert.equal(CyberwareTab.installationValidation(actor, copy('Compendium.other.implants.Item.' + CRAFTING_I, third.name)), null);
+
+  second.flags[REMASTER].parentId = 'missing';
+  assert.equal(prepare().ignored, true);
+  second.flags[REMASTER].parentId = base.id;
+  base.flags[REMASTER].installed = false;
+  assert.equal(prepare().ignored, true);
+});
+
+test('SF2e keeps copies of paired implants as separate items when stacking inventory', () => {
+  class Equipment {
+    isStackableWith(item) { return this.name === item.name; }
+  }
+  installPairedSkillStackGuard(Equipment);
+  const construct = source => Object.assign(new Equipment(), source);
+  const paired = construct(craftingModule(CRAFTING_I, 'first', 'base'));
+  const other = construct(copy('Compendium.other.implants.Item.' + CRAFTING_I, paired.name));
+  assert.equal(paired.isStackableWith(paired), false);
+  assert.equal(paired.isStackableWith(other), false);
+  assert.equal(other.isStackableWith(paired), false);
+  assert.equal(other.isStackableWith(other), true);
+});
 
 function copy(origin, name, type = 'equipment') {
   return {

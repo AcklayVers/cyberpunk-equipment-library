@@ -20,6 +20,7 @@ import {
   safeInt,
 } from "../runtime/cyberware-schema.mjs";
 import { enqueueActorOperation } from "../runtime/actor-operation-queue.mjs";
+import { pairedSkillInstallError } from "../../scripts/paired-skill-implants.mjs";
 import {
   applyHumanityAdjustments as applyHumanityAdjustmentList,
   calculateHumanity,
@@ -1850,7 +1851,7 @@ export class CyberwareTab {
         return `Уже установлен корпус ПКТ «${otherBody.name}». Сначала извлеките его.`;
       }
     }
-    return null;
+    return pairedSkillInstallError(this, actor, item);
   }
 
   static removalValidation(actor, item) {

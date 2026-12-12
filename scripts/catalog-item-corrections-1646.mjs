@@ -3,6 +3,7 @@ import { substanceParityUpdate1649 } from "./substance-parity-1649.mjs";
 import { sf2eSubstanceParityUpdate } from "./sf2e-substance-parity.mjs";
 import { hasMutagenParity1649, mutagenParityUpdate } from "./mutagen-parity-1649.mjs";
 import { patchMutagenEffect1616 } from "./mutagen-effects-1616.mjs";
+import { pairedSkillImplantUpdate } from "./paired-skill-implants.mjs";
 
 const LIBRARY_PREFIX = "Compendium.cyberpunk-equipment-library.";
 const CONDITION_PREFIX = "Compendium.sf2e.conditions.Item.";
@@ -79,11 +80,13 @@ function updateItem(source, refs, options = {}) {
     if (ids.some(usesGrenadeClassFortitude)) normalizeSave = grenadeClassFortitudeMarkup;
     else if (ids.some(id => CLASS_REFLEX_ITEMS.has(id))) normalizeSave = reflexMarkup;
   }
-  const update = {};
+  const update = source.type === "equipment"
+    ? ids.map(id => pairedSkillImplantUpdate(source, id)).find(Boolean) ?? {}
+    : {};
   for (const key of ["value", "gm"]) {
     const previous = system.description?.[key];
     if (typeof previous !== "string") continue;
-    let next = handbookMarkup(conditionMarkup(previous));
+    let next = handbookMarkup(conditionMarkup(update["system.description." + key] ?? previous));
     if (normalizeSave) next = normalizeSave(next);
     if (key === "value" && source.type === "consumable" && system.category === "drug" &&
         hasSubstanceStages(next) && /@UUID\[[^\]]+\]\{Применить (?:эффект|стади)/iu.test(next) &&
@@ -93,7 +96,7 @@ function updateItem(source, refs, options = {}) {
     if (next !== previous) update["system.description." + key] = next;
   }
   if (Array.isArray(system.rules)) {
-    const rules = system.rules.map(rule => {
+    const rules = (update["system.rules"] ?? system.rules).map(rule => {
       if (rule?.key === "GrantItem" && typeof rule.uuid === "string") {
         const uuid = conditionMarkup(rule.uuid);
         return uuid === rule.uuid ? rule : { ...rule, uuid };
